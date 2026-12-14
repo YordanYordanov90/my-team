@@ -1,0 +1,22 @@
+[project]
+name = "my-team"
+version = "0.1.0"
+description = "A personal team of AI agents in Slack"
+requires-python = ">=3.13"
+dependencies = [
+    "aiohttp",
+    "pydantic",
+    "pydantic-ai-slim[openai]",
+    "pydantic-settings",
+    "pyyaml",
+    "slack-bolt",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "ruff",
+]
+
+[tool.uv]
+package = false
