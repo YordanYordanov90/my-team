@@ -7,6 +7,7 @@ import { AgentsPage } from './pages/AgentsPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { TaskDetailPage } from './pages/TaskDetailPage'
 import { TasksPage } from './pages/TasksPage'
+import { UsagePage } from './pages/UsagePage'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -26,6 +27,7 @@ export default function App() {
           <Route path="/activity" element={<ActivityPage />} />
           <Route path="/agents" element={<AgentsPage />} />
           <Route path="/agents/:agentId" element={<AgentDetailPage />} />
+          <Route path="/usage" element={<UsagePage />} />
           <Route path="/tasks" element={<TasksPage />} />
           <Route path="/tasks/:taskId" element={<TaskDetailPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

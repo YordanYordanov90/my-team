@@ -20,6 +20,7 @@ from core.dashboard_tasks import (
     build_task_list,
     normalize_task_list_query,
 )
+from core.dashboard_usage import build_usage_report, normalize_usage_report_query
 from core.dashboard_view import build_dashboard_view, build_overview
 from settings import (
     DEFAULT_CONFIG_PATH,
@@ -273,6 +274,52 @@ def create_app(
                 dashboard_settings,
                 storage_available=False,
             )
+
+    def _load_usage(query_params: dict):
+        normalized = normalize_usage_report_query(
+            date_from=query_params.get("from"),
+            date_to=query_params.get("to"),
+        )
+        if normalized is None:
+            return None
+        if not db_path.is_file():
+            return build_usage_report(
+                None,
+                dashboard_settings,
+                normalized,
+                storage_available=True,
+            )
+        try:
+            return build_usage_report(
+                storage,
+                dashboard_settings,
+                normalized,
+                storage_available=True,
+            )
+        except sqlite3.Error:
+            return build_usage_report(
+                None,
+                dashboard_settings,
+                normalized,
+                storage_available=False,
+            )
+
+    @app.get("/api/usage")
+    async def usage_report(request: Request) -> JSONResponse:
+        if not _host_allowed(request):
+            return JSONResponse({"detail": "Forbidden"}, status_code=403)
+        raw = request.query_params
+        payload = _load_usage(
+            {
+                "from": raw.get("from"),
+                "to": raw.get("to"),
+            }
+        )
+        if payload is None:
+            return JSONResponse({"detail": "Invalid query"}, status_code=400)
+        response = JSONResponse(payload.model_dump(mode="json"))
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.get("/api/agents")
     async def agents_list(request: Request) -> JSONResponse:

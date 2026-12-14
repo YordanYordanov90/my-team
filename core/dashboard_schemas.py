@@ -40,6 +40,49 @@ class AgentListResponse(BaseModel):
     storage_available: bool
 
 
+class OutcomeVolume(BaseModel):
+    running: int
+    completed: int
+    failed: int
+    interrupted: int
+
+
+class AgentParticipation(BaseModel):
+    agent_id: str
+    name: str
+    tasks_led: int
+    contributions: int
+
+
+class UsageDailyBucket(BaseModel):
+    date: str
+    roots_started: int
+    completed: int
+    failed: int
+    interrupted: int
+
+
+class UsageReportResponse(BaseModel):
+    workspace_id: str
+    snapshot_at: str
+    timezone: str
+    period_start: str
+    period_end: str
+    date_from: str
+    date_to: str
+    volume: OutcomeVolume
+    finished_total: int
+    completion_rate: float | None
+    average_finished_duration_seconds: int | None
+    total_tokens: int | None
+    model_requests: int | None
+    usage_coverage_complete: bool
+    usage_roots_missing: int
+    participation: list[AgentParticipation]
+    daily: list[UsageDailyBucket]
+    storage_available: bool
+
+
 class UsageSummary(BaseModel):
     requests: int | None = None
     total_tokens: int | None = None

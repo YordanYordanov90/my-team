@@ -627,6 +627,122 @@ class Storage:
             usage_complete,
         )
 
+    def roots_by_status_started_in_period(
+        self,
+        *,
+        workspace_id: str,
+        period_start: str,
+        period_end: str,
+    ) -> dict[RunStatus, int]:
+        with self.connect(readonly=True) as conn:
+            rows = conn.execute(
+                """
+                SELECT status, COUNT(*) AS count FROM runs
+                WHERE workspace_id = ? AND is_root = 1
+                  AND started_at >= ? AND started_at < ?
+                GROUP BY status
+                """,
+                (workspace_id, period_start, period_end),
+            ).fetchall()
+        counts = {status: 0 for status in RunStatus}
+        for row in rows:
+            try:
+                status = RunStatus(row["status"])
+            except ValueError:
+                continue
+            counts[status] = int(row["count"])
+        return counts
+
+    def roots_missing_usage_started_in_period(
+        self,
+        *,
+        workspace_id: str,
+        period_start: str,
+        period_end: str,
+    ) -> int:
+        with self.connect(readonly=True) as conn:
+            row = conn.execute(
+                """
+                SELECT COUNT(*) FROM runs
+                WHERE workspace_id = ? AND is_root = 1
+                  AND started_at >= ? AND started_at < ?
+                  AND (usage_json IS NULL OR usage_json = '')
+                """,
+                (workspace_id, period_start, period_end),
+            ).fetchone()
+        return int(row[0])
+
+    def average_finished_root_duration_seconds_started_in_period(
+        self,
+        *,
+        workspace_id: str,
+        period_start: str,
+        period_end: str,
+    ) -> int | None:
+        finished = (RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.INTERRUPTED)
+        placeholders = ", ".join("?" for _ in finished)
+        with self.connect(readonly=True) as conn:
+            rows = conn.execute(
+                f"""
+                SELECT started_at, ended_at FROM runs
+                WHERE workspace_id = ? AND is_root = 1
+                  AND started_at >= ? AND started_at < ?
+                  AND status IN ({placeholders})
+                  AND ended_at IS NOT NULL
+                """,
+                (workspace_id, period_start, period_end, *finished),
+            ).fetchall()
+        durations: list[float] = []
+        for row in rows:
+            try:
+                started = datetime.fromisoformat(row["started_at"])
+                ended = datetime.fromisoformat(row["ended_at"])
+            except (TypeError, ValueError):
+                continue
+            if ended.tzinfo is None:
+                ended = ended.replace(tzinfo=UTC)
+            if started.tzinfo is None:
+                started = started.replace(tzinfo=UTC)
+            delta = (ended - started).total_seconds()
+            if delta >= 0:
+                durations.append(delta)
+        if not durations:
+            return None
+        return int(sum(durations) / len(durations))
+
+    def participation_started_in_period(
+        self,
+        *,
+        workspace_id: str,
+        period_start: str,
+        period_end: str,
+    ) -> tuple[dict[str, int], dict[str, int]]:
+        with self.connect(readonly=True) as conn:
+            lead_rows = conn.execute(
+                """
+                SELECT agent_id, COUNT(*) AS count FROM runs
+                WHERE workspace_id = ? AND is_root = 1
+                  AND started_at >= ? AND started_at < ?
+                GROUP BY agent_id
+                """,
+                (workspace_id, period_start, period_end),
+            ).fetchall()
+            contrib_rows = conn.execute(
+                """
+                SELECT c.agent_id AS agent_id, COUNT(DISTINCT c.root_run_id) AS count
+                FROM runs c
+                INNER JOIN runs r ON r.id = c.root_run_id AND r.is_root = 1
+                WHERE r.workspace_id = ?
+                  AND r.started_at >= ? AND r.started_at < ?
+                  AND c.is_root = 0 AND c.agent_id <> r.agent_id
+                GROUP BY c.agent_id
+                """,
+                (workspace_id, period_start, period_end),
+            ).fetchall()
+        leads = {row["agent_id"]: int(row["count"]) for row in lead_rows}
+        contributions = {row["agent_id"]: int(row["count"]) for row in contrib_rows}
+        return leads, contributions
+
     def save_message(
         self,
         *,
