@@ -1,3 +1,4 @@
+import type { ActivityItem } from './activity'
 import type { OverviewRun, UsageSummary } from './overview'
 
 export interface TaskRunDetail extends OverviewRun {
@@ -11,4 +12,6 @@ export interface TaskDetailResponse {
   root_usage: UsageSummary | null
   slack_permalink: string | null
   runs: TaskRunDetail[]
+  activity: ActivityItem[]
+  activity_milestones_only: boolean
 }

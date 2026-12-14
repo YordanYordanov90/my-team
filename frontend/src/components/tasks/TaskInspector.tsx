@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { useSearchParams } from 'react-router-dom'
 
 import { useTaskDetailQuery } from '../../hooks/useTaskDetailQuery'
 import { TaskDetailView } from './TaskDetailView'
@@ -17,6 +18,8 @@ export function TaskInspector({
   onClose,
 }: TaskInspectorProps) {
   const query = useTaskDetailQuery(taskId)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const selectedStep = searchParams.get('step')
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -50,6 +53,12 @@ export function TaskInspector({
             rosterNames={rosterNames}
             fullPageHref={fullPageHref}
             onClose={onClose}
+            selectedActivityId={selectedStep}
+            onSelectActivity={(activityId) => {
+              const next = new URLSearchParams(searchParams)
+              next.set('step', activityId)
+              setSearchParams(next, { replace: true })
+            }}
           />
         ) : null}
       </div>

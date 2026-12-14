@@ -11,7 +11,8 @@ import { resolveRefreshVisualState } from '../lib/refreshState'
 
 export function TaskDetailPage() {
   const { taskId = '' } = useParams()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const selectedStep = searchParams.get('step')
   const listParams = parseTaskListParams(searchParams)
   const detailQuery = useTaskDetailQuery(taskId)
   const overviewQuery = useOverviewQuery()
@@ -67,7 +68,16 @@ export function TaskDetailPage() {
 
         {detailQuery.data ? (
           <section className="rounded-lg border border-border bg-panel p-4 md:p-6">
-            <TaskDetailView detail={detailQuery.data} rosterNames={rosterNames} />
+            <TaskDetailView
+              detail={detailQuery.data}
+              rosterNames={rosterNames}
+              selectedActivityId={selectedStep}
+              onSelectActivity={(activityId) => {
+                const next = new URLSearchParams(searchParams)
+                next.set('step', activityId)
+                setSearchParams(next, { replace: true })
+              }}
+            />
           </section>
         ) : null}
 

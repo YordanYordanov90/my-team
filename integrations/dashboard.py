@@ -9,6 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 
+from core.dashboard_activity import build_activity_feed, normalize_activity_query
 from core.dashboard_tasks import (
     build_task_detail,
     build_task_list,
@@ -189,6 +190,64 @@ def create_app(
         except sqlite3.Error:
             return "unavailable"
         return detail
+
+    def _load_activity(query_params: dict):
+        try:
+            limit = int(query_params.get("limit", "50"))
+            offset = int(query_params.get("offset", "0"))
+        except ValueError:
+            return None
+        normalized = normalize_activity_query(
+            dashboard_settings,
+            limit=limit,
+            offset=offset,
+            agent=query_params.get("agent"),
+            task=query_params.get("task"),
+            kind=query_params.get("type"),
+        )
+        if normalized is None:
+            return "invalid"
+        if not db_path.is_file():
+            return build_activity_feed(
+                None,
+                dashboard_settings,
+                normalized,
+                storage_available=True,
+            )
+        try:
+            return build_activity_feed(
+                storage,
+                dashboard_settings,
+                normalized,
+                storage_available=True,
+            )
+        except sqlite3.Error:
+            return build_activity_feed(
+                None,
+                dashboard_settings,
+                normalized,
+                storage_available=False,
+            )
+
+    @app.get("/api/activity")
+    async def activity(request: Request) -> JSONResponse:
+        if not _host_allowed(request):
+            return JSONResponse({"detail": "Forbidden"}, status_code=403)
+        raw = request.query_params
+        payload = _load_activity(
+            {
+                "limit": raw.get("limit", "50"),
+                "offset": raw.get("offset", "0"),
+                "agent": raw.get("agent"),
+                "task": raw.get("task"),
+                "type": raw.get("type"),
+            }
+        )
+        if payload == "invalid" or payload is None:
+            return JSONResponse({"detail": "Invalid query"}, status_code=400)
+        response = JSONResponse(payload.model_dump(mode="json"))
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.get("/api/tasks/{task_id}")
     async def task_detail(request: Request, task_id: str) -> JSONResponse:

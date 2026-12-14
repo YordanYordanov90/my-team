@@ -1,3 +1,5 @@
+import type { ActivityItem } from './activity'
+
 export interface RosterAgent {
   agent_id: string
   name: string
@@ -49,5 +51,6 @@ export interface OverviewResponse {
   active: ActiveTask | null
   recent: OverviewRun[]
   today: TodayTotals
+  activity: ActivityItem[]
   storage_available: boolean
 }

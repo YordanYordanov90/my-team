@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from core.dashboard_activity import build_overview_activity
 from core.dashboard_safe import (
     run_label,
     run_source_kind,
@@ -110,6 +111,7 @@ def build_overview(
             active=None,
             recent=[],
             today=today,
+            activity=[],
             storage_available=storage_available,
         )
 
@@ -122,6 +124,9 @@ def build_overview(
         )
     ]
     today = _build_today_totals(storage, workspace_id)
+    activity = build_overview_activity(
+        storage, dashboard, workspace_id=workspace_id, limit=40
+    )
     return OverviewResponse(
         workspace_id=workspace_id,
         snapshot_at=snapshot_at,
@@ -129,6 +134,7 @@ def build_overview(
         active=active,
         recent=recent,
         today=today,
+        activity=activity,
         storage_available=True,
     )
 

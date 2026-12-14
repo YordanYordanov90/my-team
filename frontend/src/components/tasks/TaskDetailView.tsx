@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 
+import { ActivityFeed } from '../activity/ActivityFeed'
 import type { TaskDetailResponse } from '../../types/taskDetail'
 import { HandoffTree } from './HandoffTree'
 import { TaskRunTable } from './TaskRunTable'
@@ -9,6 +10,8 @@ interface TaskDetailViewProps {
   rosterNames: Record<string, string>
   fullPageHref?: string
   onClose?: () => void
+  selectedActivityId?: string | null
+  onSelectActivity?: (activityId: string) => void
 }
 
 export function TaskDetailView({
@@ -16,6 +19,8 @@ export function TaskDetailView({
   rosterNames,
   fullPageHref,
   onClose,
+  selectedActivityId,
+  onSelectActivity,
 }: TaskDetailViewProps) {
   const lead = detail.runs[0]
   const leadLabel = lead?.label ?? detail.task_id
@@ -72,6 +77,16 @@ export function TaskDetailView({
           Open in Slack
         </a>
       ) : null}
+
+      <ActivityFeed
+        title="Activity"
+        items={detail.activity}
+        emptyMessage="No milestones recorded for this task."
+        showTaskLinks={false}
+        selectedActivityId={selectedActivityId}
+        onSelectActivity={onSelectActivity}
+        milestonesOnlyNote={detail.activity_milestones_only}
+      />
 
       <HandoffTree runs={detail.runs} rosterNames={rosterNames} />
 

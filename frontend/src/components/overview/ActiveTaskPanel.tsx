@@ -1,35 +1,41 @@
 import { Link } from 'react-router-dom'
 
+import type { ActivityItem } from '../../types/activity'
 import type { ActiveTask, OverviewRun } from '../../types/overview'
+import { filterActivity } from '../../lib/activitySequence'
 
-import { RunMilestoneList } from './RunMilestoneList'
+import { ActivityFeed } from '../activity/ActivityFeed'
 
 interface ActiveTaskPanelProps {
   active: ActiveTask | null | undefined
+  activity: ActivityItem[]
   selectedAgentId: string | null
 }
 
-export function ActiveTaskPanel({ active, selectedAgentId }: ActiveTaskPanelProps) {
+export function ActiveTaskPanel({
+  active,
+  activity,
+  selectedAgentId,
+}: ActiveTaskPanelProps) {
   if (!active) {
     return (
-      <RunMilestoneList
+      <ActivityFeed
         title="Active task"
-        runs={[]}
-        emptyMessage="No task is running. Recent work appears below when idle."
+        items={[]}
+        emptyMessage="No task is running. Team activity appears when work is in progress."
+        showTaskLinks={false}
       />
     )
   }
 
-  const ordered: OverviewRun[] = [active.root, ...active.descendants]
-
-  const filtered =
-    selectedAgentId == null
-      ? ordered
-      : ordered.filter((run) => run.agent_id === selectedAgentId)
+  const taskActivity = filterActivity(activity, {
+    taskId: active.root.run_id,
+    agentId: selectedAgentId,
+  })
 
   const title =
     selectedAgentId == null
-      ? 'Active task'
+      ? 'Active task activity'
       : 'Active task · selected agent'
 
   return (
@@ -40,10 +46,12 @@ export function ActiveTaskPanel({ active, selectedAgentId }: ActiveTaskPanelProp
       >
         Open task detail
       </Link>
-      <RunMilestoneList
+      <ActivityFeed
         title={title}
-        runs={filtered.length > 0 ? filtered : ordered}
-        emptyMessage="Selected agent is idle on this task."
+        items={taskActivity}
+        emptyMessage="Selected agent has no recorded steps on this task yet."
+        showTaskLinks={false}
+        milestonesOnlyNote={taskActivity.some((item) => item.milestones_only)}
       />
       <HandoffSummary root={active.root} descendants={active.descendants} />
     </div>

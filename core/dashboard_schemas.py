@@ -49,16 +49,6 @@ class TodayTotals(BaseModel):
     usage_coverage_complete: bool
 
 
-class OverviewResponse(BaseModel):
-    workspace_id: str
-    snapshot_at: str
-    roster: list[RosterAgent]
-    active: ActiveTask | None
-    recent: list[OverviewRun]
-    today: TodayTotals
-    storage_available: bool
-
-
 class TaskListItem(OverviewRun):
     participant_agent_ids: list[str] = Field(default_factory=list)
 
@@ -77,6 +67,33 @@ class TaskRunDetail(OverviewRun):
     duration_seconds: int | None = None
 
 
+class ActivityItem(BaseModel):
+    activity_id: str
+    task_id: str
+    run_id: str
+    agent_id: str
+    kind: str
+    occurred_at: str
+    title: str
+    description: str | None = None
+    tool_id: str | None = None
+    invocation_id: str | None = None
+    outcome: str | None = None
+    delivery_state: str | None = None
+    run_status: str | None = None
+    milestones_only: bool = False
+
+
+class ActivityFeedResponse(BaseModel):
+    workspace_id: str
+    snapshot_at: str
+    items: list[ActivityItem]
+    total: int
+    limit: int
+    offset: int
+    storage_available: bool
+
+
 class TaskDetailResponse(BaseModel):
     workspace_id: str
     snapshot_at: str
@@ -84,3 +101,16 @@ class TaskDetailResponse(BaseModel):
     root_usage: UsageSummary | None = None
     slack_permalink: str | None = None
     runs: list[TaskRunDetail]
+    activity: list[ActivityItem] = Field(default_factory=list)
+    activity_milestones_only: bool = False
+
+
+class OverviewResponse(BaseModel):
+    workspace_id: str
+    snapshot_at: str
+    roster: list[RosterAgent]
+    active: ActiveTask | None
+    recent: list[OverviewRun]
+    today: TodayTotals
+    activity: list[ActivityItem] = Field(default_factory=list)
+    storage_available: bool

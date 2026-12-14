@@ -392,6 +392,7 @@ class Storage:
         outcome: str | None = None,
         delivery_state: str | None = None,
         delivery_error: str | None = None,
+        occurred_at: str | None = None,
     ) -> int:
         kind_value = kind.value if isinstance(kind, ProgressEventKind) else kind
         with self.connect() as conn:
@@ -406,7 +407,7 @@ class Storage:
                     run_id,
                     root_run_id,
                     kind_value,
-                    _utc_now(),
+                    occurred_at or _utc_now(),
                     tool_id,
                     invocation_id,
                     outcome,

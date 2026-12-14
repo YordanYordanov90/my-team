@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
+from core.dashboard_activity import merge_task_activity
 from core.dashboard_safe import safe_slack_permalink, safe_usage_summary
 from core.dashboard_schemas import (
     TaskDetailResponse,
@@ -227,6 +228,13 @@ def build_task_detail(
             requests=root_usage_raw.get("requests"),
             total_tokens=root_usage_raw.get("total_tokens"),
         )
+    activity = merge_task_activity(
+        storage,
+        dashboard,
+        workspace_id=workspace_id,
+        root_run_id=task_id,
+    )
+    milestones_only = all(item.milestones_only for item in activity) if activity else True
     return TaskDetailResponse(
         workspace_id=workspace_id,
         snapshot_at=snapshot_at,
@@ -234,6 +242,8 @@ def build_task_detail(
         root_usage=root_usage,
         slack_permalink=safe_slack_permalink(root.slack_permalink),
         runs=details,
+        activity=activity,
+        activity_milestones_only=milestones_only,
     )
 
 

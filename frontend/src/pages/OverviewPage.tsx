@@ -4,7 +4,8 @@ import { AppShell } from '../components/layout/AppShell'
 import { ActiveTaskPanel } from '../components/overview/ActiveTaskPanel'
 import { AgentRoster } from '../components/overview/AgentRoster'
 import { RefreshIndicator } from '../components/overview/RefreshIndicator'
-import { RunMilestoneList } from '../components/overview/RunMilestoneList'
+import { ActivityFeed } from '../components/activity/ActivityFeed'
+import { filterActivity } from '../lib/activitySequence'
 import { TodayStrip } from '../components/overview/TodayStrip'
 import { useOverviewQuery } from '../hooks/useOverviewQuery'
 import { usePersistedSelection } from '../hooks/usePersistedSelection'
@@ -21,7 +22,9 @@ export function OverviewPage() {
     [data?.active, data?.roster],
   )
 
-  const hasActivity = Boolean(data?.active || (data?.recent && data.recent.length > 0))
+  const hasActivity = Boolean(
+    data?.active || (data?.activity && data.activity.length > 0),
+  )
 
   const visualState = resolveRefreshVisualState({
     hasData: Boolean(data),
@@ -36,13 +39,10 @@ export function OverviewPage() {
     visualState !== 'unavailable' &&
     Boolean(data?.storage_available)
 
-  const recentRuns = useMemo(() => {
-    const recent = data?.recent ?? []
-    if (!selectedAgentId) {
-      return recent
-    }
-    return recent.filter((run) => run.agent_id === selectedAgentId)
-  }, [data?.recent, selectedAgentId])
+  const activityItems = useMemo(() => {
+    const items = data?.activity ?? []
+    return filterActivity(items, { agentId: selectedAgentId })
+  }, [data?.activity, selectedAgentId])
 
   let body: ReactNode
   if (query.isLoading && !data) {
@@ -55,15 +55,21 @@ export function OverviewPage() {
   } else {
     body = (
       <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
-        <ActiveTaskPanel active={data?.active} selectedAgentId={selectedAgentId} />
-        <RunMilestoneList
-          title={selectedAgentId ? 'Recent · selected agent' : 'Recent outcomes'}
-          runs={recentRuns}
+        <ActiveTaskPanel
+          active={data?.active}
+          activity={data?.activity ?? []}
+          selectedAgentId={selectedAgentId}
+        />
+        <ActivityFeed
+          title={selectedAgentId ? 'Recent activity · selected agent' : 'Recent activity'}
+          items={activityItems}
           emptyMessage={
             selectedAgentId
-              ? 'No finished tasks for this agent in the latest snapshot.'
-              : 'No finished tasks yet.'
+              ? 'No recorded activity for this agent in the latest snapshot.'
+              : 'No recorded activity yet.'
           }
+          newestFirst
+          milestonesOnlyNote
         />
       </div>
     )

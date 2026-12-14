@@ -1,4 +1,5 @@
 import {
+  Activity,
   LayoutDashboard,
   ListTodo,
   PanelLeftClose,
@@ -46,6 +47,12 @@ export function Sidebar({ collapsed, onToggleCollapsed }: SidebarProps) {
           to="/tasks"
           icon={<ListTodo className="size-4" aria-hidden />}
           label="Tasks"
+        />
+        <NavItem
+          collapsed={collapsed}
+          to="/activity"
+          icon={<Activity className="size-4" aria-hidden />}
+          label="Activity"
         />
       </nav>
       <div className="border-t border-border p-2">
