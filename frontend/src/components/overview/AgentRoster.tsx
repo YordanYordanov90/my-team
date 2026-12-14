@@ -3,7 +3,7 @@ import type { RosterAgent } from '../../types/overview'
 import type { AgentActivity } from '../../lib/agentActivity'
 
 interface AgentRosterProps {
-  agents: Array<RosterAgent & { activity: AgentActivity }>
+  agents: Array<RosterAgent & { activity: AgentActivity; configured?: boolean }>
   selectedAgentId: string | null
   onSelect: (agentId: string) => void
   snapshotCurrent: boolean
@@ -61,6 +61,7 @@ export function AgentRoster({
                   <span className="block text-xs text-muted">
                     {idleLabel}
                     {!agent.enabled ? ' · disabled' : ''}
+                    {agent.configured === false ? ' · former' : ''}
                   </span>
                 </span>
               </button>

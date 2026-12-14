@@ -11,6 +11,35 @@ class RosterAgent(BaseModel):
     enabled: bool
 
 
+class ConfiguredTool(BaseModel):
+    tool_id: str
+    description: str
+
+
+class DelegationTarget(BaseModel):
+    agent_id: str
+    name: str
+
+
+class AgentProfileSummary(BaseModel):
+    agent_id: str
+    name: str
+    enabled: bool
+    configured: bool
+    activity: str
+    tools: list[ConfiguredTool]
+    delegation_targets: list[DelegationTarget]
+    tasks_led_total: int
+    contributions_total: int
+
+
+class AgentListResponse(BaseModel):
+    workspace_id: str
+    snapshot_at: str
+    agents: list[AgentProfileSummary]
+    storage_available: bool
+
+
 class UsageSummary(BaseModel):
     requests: int | None = None
     total_tokens: int | None = None
@@ -61,6 +90,17 @@ class TaskListResponse(BaseModel):
     limit: int
     offset: int
     storage_available: bool
+
+
+class AgentDetailResponse(AgentProfileSummary):
+    workspace_id: str
+    snapshot_at: str
+    tasks_led: list[TaskListItem]
+    tasks_led_limit: int
+    tasks_led_offset: int
+    contributions: list[TaskListItem]
+    contributions_limit: int
+    contributions_offset: int
 
 
 class TaskRunDetail(OverviewRun):

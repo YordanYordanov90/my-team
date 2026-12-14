@@ -10,6 +10,11 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 
 from core.dashboard_activity import build_activity_feed, normalize_activity_query
+from core.dashboard_agents import (
+    build_agent_detail,
+    build_agent_list,
+    normalize_agent_detail_query,
+)
 from core.dashboard_tasks import (
     build_task_detail,
     build_task_list,
@@ -246,6 +251,102 @@ def create_app(
         if payload == "invalid" or payload is None:
             return JSONResponse({"detail": "Invalid query"}, status_code=400)
         response = JSONResponse(payload.model_dump(mode="json"))
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def _load_agents():
+        if not db_path.is_file():
+            return build_agent_list(
+                None,
+                dashboard_settings,
+                storage_available=True,
+            )
+        try:
+            return build_agent_list(
+                storage,
+                dashboard_settings,
+                storage_available=True,
+            )
+        except sqlite3.Error:
+            return build_agent_list(
+                None,
+                dashboard_settings,
+                storage_available=False,
+            )
+
+    @app.get("/api/agents")
+    async def agents_list(request: Request) -> JSONResponse:
+        if not _host_allowed(request):
+            return JSONResponse({"detail": "Forbidden"}, status_code=403)
+        payload = _load_agents()
+        response = JSONResponse(payload.model_dump(mode="json"))
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def _load_agent_detail(agent_id: str, query_params: dict):
+        try:
+            led_limit = int(query_params.get("led_limit", "20"))
+            led_offset = int(query_params.get("led_offset", "0"))
+            contribution_limit = int(query_params.get("contribution_limit", "20"))
+            contribution_offset = int(query_params.get("contribution_offset", "0"))
+        except ValueError:
+            return "invalid"
+        normalized = normalize_agent_detail_query(
+            led_limit=led_limit,
+            led_offset=led_offset,
+            contribution_limit=contribution_limit,
+            contribution_offset=contribution_offset,
+        )
+        if normalized is None:
+            return "invalid"
+        if not db_path.is_file():
+            detail = build_agent_detail(
+                None,
+                dashboard_settings,
+                agent_id,
+                normalized,
+                storage_available=True,
+            )
+        else:
+            try:
+                detail = build_agent_detail(
+                    storage,
+                    dashboard_settings,
+                    agent_id,
+                    normalized,
+                    storage_available=True,
+                )
+            except sqlite3.Error:
+                detail = build_agent_detail(
+                    None,
+                    dashboard_settings,
+                    agent_id,
+                    normalized,
+                    storage_available=False,
+                )
+        return detail
+
+    @app.get("/api/agents/{agent_id}")
+    async def agent_detail(request: Request, agent_id: str) -> JSONResponse:
+        if not _host_allowed(request):
+            return JSONResponse({"detail": "Forbidden"}, status_code=403)
+        if not agent_id.strip():
+            return JSONResponse({"detail": "Not found"}, status_code=404)
+        raw = request.query_params
+        result = _load_agent_detail(
+            agent_id.strip(),
+            {
+                "led_limit": raw.get("led_limit", "20"),
+                "led_offset": raw.get("led_offset", "0"),
+                "contribution_limit": raw.get("contribution_limit", "20"),
+                "contribution_offset": raw.get("contribution_offset", "0"),
+            },
+        )
+        if result == "invalid":
+            return JSONResponse({"detail": "Invalid query"}, status_code=400)
+        if result is None:
+            return JSONResponse({"detail": "Not found"}, status_code=404)
+        response = JSONResponse(result.model_dump(mode="json"))
         response.headers["Cache-Control"] = "no-store"
         return response
 

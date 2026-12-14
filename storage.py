@@ -814,6 +814,76 @@ class Storage:
                 by_root[root_id].add(row["agent_id"])
         return {root_id: sorted(ids) for root_id, ids in by_root.items()}
 
+    def distinct_agent_ids(self, *, workspace_id: str) -> list[str]:
+        with self.connect(readonly=True) as conn:
+            rows = conn.execute(
+                """
+                SELECT DISTINCT agent_id FROM runs
+                WHERE workspace_id = ?
+                ORDER BY agent_id
+                """,
+                (workspace_id,),
+            ).fetchall()
+        return [row["agent_id"] for row in rows]
+
+    def count_contribution_root_runs(
+        self,
+        *,
+        workspace_id: str,
+        contributor_agent_id: str,
+    ) -> int:
+        with self.connect(readonly=True) as conn:
+            row = conn.execute(
+                """
+                SELECT COUNT(*) FROM runs r
+                WHERE r.workspace_id = ? AND r.is_root = 1
+                  AND r.agent_id <> ?
+                  AND EXISTS (
+                    SELECT 1 FROM runs c
+                    WHERE c.workspace_id = r.workspace_id
+                      AND c.root_run_id = r.id
+                      AND c.agent_id = ?
+                      AND c.is_root = 0
+                  )
+                """,
+                (workspace_id, contributor_agent_id, contributor_agent_id),
+            ).fetchone()
+        return int(row[0])
+
+    def list_contribution_root_runs(
+        self,
+        *,
+        workspace_id: str,
+        contributor_agent_id: str,
+        limit: int,
+        offset: int,
+    ) -> list[RunRecord]:
+        with self.connect(readonly=True) as conn:
+            rows = conn.execute(
+                """
+                SELECT r.* FROM runs r
+                WHERE r.workspace_id = ? AND r.is_root = 1
+                  AND r.agent_id <> ?
+                  AND EXISTS (
+                    SELECT 1 FROM runs c
+                    WHERE c.workspace_id = r.workspace_id
+                      AND c.root_run_id = r.id
+                      AND c.agent_id = ?
+                      AND c.is_root = 0
+                  )
+                ORDER BY r.started_at DESC, r.id DESC
+                LIMIT ? OFFSET ?
+                """,
+                (
+                    workspace_id,
+                    contributor_agent_id,
+                    contributor_agent_id,
+                    limit,
+                    offset,
+                ),
+            ).fetchall()
+        return [_row_to_run(r) for r in rows]
+
     def list_recent_root_runs(
         self, limit: int = 20, *, workspace_id: str | None = None
     ) -> list[RunRecord]:

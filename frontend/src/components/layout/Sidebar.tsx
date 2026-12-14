@@ -4,6 +4,7 @@ import {
   ListTodo,
   PanelLeftClose,
   PanelLeftOpen,
+  Users,
 } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 
@@ -53,6 +54,12 @@ export function Sidebar({ collapsed, onToggleCollapsed }: SidebarProps) {
           to="/activity"
           icon={<Activity className="size-4" aria-hidden />}
           label="Activity"
+        />
+        <NavItem
+          collapsed={collapsed}
+          to="/agents"
+          icon={<Users className="size-4" aria-hidden />}
+          label="Agents"
         />
       </nav>
       <div className="border-t border-border p-2">
