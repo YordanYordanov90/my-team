@@ -4,7 +4,7 @@
 
 1. `uv sync --locked`
 2. Copy `config.example.yaml` to `config.local.yaml` and set channel IDs plus Slack app/bot IDs.
-3. Copy `.env.example` to `.env` and fill in workspace, owner, and per-app tokens.
+3. If `.env` is absent, create it from `.env.example`. Fill in the workspace ID, owner ID and per-app tokens.
 4. Validate: `uv run --locked python -m main --check-config`
 
 ## Run the Slack runtime
@@ -13,17 +13,19 @@
 uv run --locked python -m main
 ```
 
-Enable model replies by setting `MODEL_EXECUTION_ENABLED=true` and `OPENAI_API_KEY` in `.env`.
+Start with `MODEL_EXECUTION_ENABLED=false` to test Slack transport with a fixed reply. Enable model replies by setting `MODEL_EXECUTION_ENABLED=true`, `OPENAI_API_KEY` and a compatible `OPENAI_MODEL` in `.env`.
+
+Send a DM to each app. For the shared-thread check, mention Product in the configured channel and ask it to involve Researcher and Developer. Confirm each agent's contribution and the lead's reply appear in the same thread.
 
 ## Read-only dashboard
 
-With the same `DATABASE_PATH`:
+Launch the viewer with the same `DATABASE_PATH` used by the agent process.
 
 ```bash
 uv run --locked python -m integrations.dashboard
 ```
 
-Open http://127.0.0.1:8000 . Stop with Ctrl+C.
+Open [the local dashboard](http://127.0.0.1:8000). Stop it with Ctrl+C.
 
 ## Errors vs delivery
 

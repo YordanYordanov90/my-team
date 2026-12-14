@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any
+from inspect import Parameter, signature
+from typing import Any, get_type_hints
 
-from pydantic import BaseModel
+from pydantic import BaseModel, create_model
+from pydantic_ai import RunUsage, Tool
 
 ToolHandler = Callable[..., Awaitable[Any]]
 
@@ -29,6 +31,7 @@ class ToolExecutionContext:
     channel_task: bool
     budget: ToolBudget
     extras: dict[str, Any] = field(default_factory=dict)
+    usage: RunUsage | None = None
 
 
 class ToolRegistration(BaseModel):
@@ -64,6 +67,30 @@ class ToolRegistry:
             if agent_id in reg.allowed_agents
         ]
 
+    def model_tools(self, ctx: ToolExecutionContext) -> list[Tool]:
+        return [
+            self._model_tool(tool_id, ctx)
+            for tool_id in self.ids_for_agent(ctx.agent_id)
+            if tool_id != "delegate_task" or (ctx.channel_task and "delegate" in ctx.extras)
+        ]
+
+    def _model_tool(self, tool_id: str, ctx: ToolExecutionContext) -> Tool:
+        registration, handler = self._tools[tool_id]
+        hints = get_type_hints(handler)
+        fields = {
+            name: (hints[name], ... if parameter.default is Parameter.empty else parameter.default)
+            for name, parameter in signature(handler).parameters.items()
+            if name != "ctx"
+        }
+        inputs = create_model(f"{tool_id}_inputs", **fields)
+
+        async def invoke(**kwargs: Any) -> Any:
+            return await self.invoke(tool_id, ctx, **inputs.model_validate(kwargs).model_dump())
+
+        return Tool.from_schema(
+            invoke, tool_id, registration.description, inputs.model_json_schema(), sequential=True
+        )
+
     async def invoke(
         self,
         tool_id: str,
@@ -76,6 +103,8 @@ class ToolRegistry:
         reg, handler = entry
         if ctx.agent_id not in reg.allowed_agents:
             raise PermissionError(f"Agent {ctx.agent_id!r} cannot use tool {tool_id!r}")
+        if tool_id == "delegate_task" and not ctx.channel_task:
+            raise PermissionError("Delegation is only available in channel tasks")
         ctx.budget.consume()
         return await handler(ctx, **kwargs)
 

@@ -30,8 +30,8 @@ async def run_app() -> None:
     settings = load_settings()
     *_, engine = build_execution_stack(settings)
     service = SlackService(settings, engine=engine, enable_socket_mode=True)
-    await service.start()
     try:
+        await service.start()
         await service.wait()
     finally:
         await service.stop()

@@ -7,24 +7,12 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, Field, ValidationError
+from dotenv import dotenv_values
+from pydantic import BaseModel, Field, SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_DIR = Path(__file__).resolve().parent
 
-_MANAGED_ENV_KEYS = (
-    "SLACK_WORKSPACE_ID",
-    "SLACK_OWNER_USER_ID",
-    "PRODUCT_SLACK_BOT_TOKEN",
-    "PRODUCT_SLACK_APP_TOKEN",
-    "RESEARCHER_SLACK_BOT_TOKEN",
-    "RESEARCHER_SLACK_APP_TOKEN",
-    "DEVELOPER_SLACK_BOT_TOKEN",
-    "DEVELOPER_SLACK_APP_TOKEN",
-    "OPENAI_API_KEY",
-    "OPENAI_MODEL",
-    "DATABASE_PATH",
-)
 AGENTS_DIR = ROOT_DIR / "agents"
 DEFAULT_CONFIG_PATH = ROOT_DIR / "config.local.yaml"
 EXAMPLE_CONFIG_PATH = ROOT_DIR / "config.example.yaml"
@@ -46,10 +34,6 @@ class SlackBinding(BaseModel):
     enabled: bool = True
     bot_token_env: str
     app_token_env: str
-
-    def resolve_tokens(self) -> tuple[str | None, str | None]:
-        return os.environ.get(self.bot_token_env), os.environ.get(self.app_token_env)
-
 
 class ChannelConfig(BaseModel):
     channel_id: str
@@ -97,6 +81,12 @@ class AppSettings(BaseModel):
     limits: RuntimeLimits = Field(default_factory=RuntimeLimits)
     agents_dir: Path = AGENTS_DIR
     database_path: Path
+    credentials: dict[str, SecretStr] = Field(default_factory=dict, exclude=True, repr=False)
+
+    def slack_tokens(self, binding: SlackBinding) -> tuple[str, str]:
+        bot = self.credentials.get(binding.bot_token_env)
+        app = self.credentials.get(binding.app_token_env)
+        return (bot.get_secret_value() if bot else "", app.get_secret_value() if app else "")
 
     @property
     def enabled_bindings(self) -> list[SlackBinding]:
@@ -216,7 +206,7 @@ def validate_app_settings(settings: AppSettings) -> list[str]:
         errors.append("At least one Slack binding must be enabled")
 
     for binding in enabled:
-        bot, app = binding.resolve_tokens()
+        bot, app = settings.slack_tokens(binding)
         if not bot:
             errors.append(f"Missing enabled bot token env {binding.bot_token_env}")
         if not app:
@@ -243,12 +233,15 @@ def load_settings(
     agents_dir: Path | None = None,
     model_execution_enabled: bool | None = None,
 ) -> AppSettings:
-    if env is not None:
-        for key in _MANAGED_ENV_KEYS:
-            os.environ.pop(key, None)
-        for key, value in env.items():
-            os.environ[key] = value
-    env_settings = EnvSettings()
+    values = {**dotenv_values(".env"), **os.environ} if env is None else env
+    normalized = {key.lower(): value for key, value in values.items() if value is not None}
+    env_settings = EnvSettings(
+        _env_file=None,
+        **{
+            name: normalized.get(name, field.default)
+            for name, field in EnvSettings.model_fields.items()
+        },
+    )
     if model_execution_enabled is not None:
         env_settings = env_settings.model_copy(
             update={"model_execution_enabled": model_execution_enabled}
@@ -263,6 +256,12 @@ def load_settings(
         agents=agents,
         local=local,
         database_path=database_path,
+        credentials={
+            name: SecretStr(values[name])
+            for binding in local.slack_bindings
+            for name in (binding.bot_token_env, binding.app_token_env)
+            if values.get(name)
+        },
     )
     errors = validate_app_settings(settings)
     if errors:

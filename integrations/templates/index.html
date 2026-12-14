@@ -29,7 +29,7 @@
       {% for run in runs %}
       <tr>
         <td>{{ run.agent_id }}</td>
-        <td>{{ run.status }}</td>
+        <td>{{ run.status }}{% if run.delivery_state == "failed" %} · delivery failed{% endif %}</td>
         <td>{{ run.started_at }}</td>
         <td>{{ run.ended_at or "—" }}</td>
         <td>{% if run.usage %}{{ run.usage.total_tokens or run.usage.get('total_tokens') }}{% else %}—{% endif %}</td>
@@ -42,9 +42,21 @@
       {% if run.error %}
       <tr><td colspan="6" class="error">{{ run.error }}</td></tr>
       {% endif %}
+      {% for child in run.children %}
+      <tr>
+        <td>{{ child.agent_id }} (contributor)</td>
+        <td>{{ child.status }}{% if child.delivery_state == "failed" %} · delivery failed{% endif %}</td>
+        <td>{{ child.started_at }}</td>
+        <td>{{ child.ended_at or "—" }}</td>
+        <td>—</td>
+        <td>—</td>
+      </tr>
+      {% endfor %}
       {% endfor %}
     </tbody>
   </table>
+  {% elif unavailable %}
+  <p>Run history is unavailable.</p>
   {% else %}
   <p>No runs recorded yet.</p>
   {% endif %}

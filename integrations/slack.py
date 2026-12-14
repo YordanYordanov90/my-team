@@ -52,14 +52,6 @@ class BotPoster(SlackPoster):
         return None
 
 
-class FakeTokenValidator:
-    def __init__(self, workspace_id: str) -> None:
-        self.workspace_id = workspace_id
-
-    async def validate(self, binding: SlackBinding, bot_token: str) -> tuple[str, str]:
-        return self.workspace_id, binding.bot_user_id
-
-
 @dataclass
 class SlackBindingRuntime:
     binding: SlackBinding
@@ -76,8 +68,10 @@ def parse_incoming_message(body: dict[str, Any], *, team_id: str) -> IncomingMes
     if not user:
         return None
     is_dm = channel_type == "im"
-    is_channel = channel_type in {"channel", "group"}
+    is_channel = event.get("type") == "app_mention" and channel_type in {None, "channel", "group"}
     if not is_dm and not is_channel:
+        return None
+    if not channel or not event.get("ts"):
         return None
     if event.get("bot_id") or event.get("bot_profile"):
         return None
@@ -110,41 +104,58 @@ class SlackService:
     ) -> None:
         self.settings = settings
         self.engine = engine
-        self.validator = validator or FakeTokenValidator(settings.env.slack_workspace_id)
+        self.validator = validator
         self._clients = clients or {}
         self._runtimes: list[SlackBindingRuntime] = []
         self._handlers: list[Any] = []
         self._socket_handlers: list[Any] = []
         self._enable_socket_mode = enable_socket_mode
         self._stop = asyncio.Event()
+        if self.engine:
+            self.engine.poster_for = self.poster_for
 
     async def start(self) -> None:
         if self.engine:
             self.engine.startup()
         for binding in self.settings.enabled_bindings:
-            bot, app_tok = binding.resolve_tokens()
+            bot, app_tok = self.settings.slack_tokens(binding)
             if not bot or not app_tok:
-                continue
-            await self.validator.validate(binding, bot)
-            client = self._clients.get(binding.agent_id) or RecordingClient()
+                raise ValueError(f"Missing credentials for {binding.agent_id}")
+            client = self._clients.get(binding.agent_id)
+            if client is None and self._enable_socket_mode:
+                from slack_sdk.web.async_client import AsyncWebClient
+
+                client = AsyncWebClient(token=bot, timeout=10, retry_handlers=[])
+            if client is None:
+                client = RecordingClient()
+            if self.validator:
+                team, user = await self.validator.validate(binding, bot)
+            elif self._enable_socket_mode:
+                auth = await client.auth_test()
+                team, user = auth.get("team_id"), auth.get("user_id")
+            else:
+                team, user = self.settings.env.slack_workspace_id, binding.bot_user_id
+            if (team, user) != (self.settings.env.slack_workspace_id, binding.bot_user_id):
+                raise ValueError(f"Slack token identity does not match {binding.agent_id}")
             self._clients[binding.agent_id] = client
             runtime = SlackBindingRuntime(binding=binding, client=client, poster=BotPoster(client))
             self._runtimes.append(runtime)
+        for runtime in self._runtimes:
             if self._enable_socket_mode:
-                await self._start_socket_mode(runtime, bot, app_tok)
+                _, app_token = self.settings.slack_tokens(runtime.binding)
+                await self._start_socket_mode(runtime, app_token)
             else:
                 self._register_handlers(runtime)
 
     async def _start_socket_mode(
         self,
         runtime: SlackBindingRuntime,
-        bot_token: str,
         app_token: str,
     ) -> None:
         from slack_bolt.adapter.socket_mode.async_handler import AsyncSocketModeHandler
         from slack_bolt.async_app import AsyncApp
 
-        app = AsyncApp(token=bot_token, process_before_response=True)
+        app = AsyncApp(client=runtime.client, process_before_response=True)
         binding = runtime.binding
 
         @app.event("message")
@@ -156,8 +167,8 @@ class SlackService:
             await self._handle_event(runtime, body, channel_filter="channel")
 
         handler = AsyncSocketModeHandler(app, app_token)
-        await handler.start_async()
         self._socket_handlers.append(handler)
+        await handler.connect_async()
         logger.info("Socket Mode started for %s", binding.agent_id)
 
     def _register_handlers(self, runtime: SlackBindingRuntime) -> None:
@@ -180,7 +191,11 @@ class SlackService:
     ) -> None:
         if self.engine is None:
             return
-        team_id = body.get("team_id") or self.settings.env.slack_workspace_id
+        team_id = body.get("team_id")
+        if not team_id:
+            return
+        if self._enable_socket_mode and body.get("api_app_id") != runtime.binding.slack_app_id:
+            return
         message = parse_incoming_message(body, team_id=team_id)
         if message is None:
             return
@@ -231,6 +246,9 @@ class SlackService:
 
     def client_for(self, agent_id: str) -> Any:
         return self._clients[agent_id]
+
+    def poster_for(self, agent_id: str) -> BotPoster | None:
+        return next((runtime.poster for runtime in self._runtimes if runtime.binding.agent_id == agent_id), None)
 
 
 def dm_event(

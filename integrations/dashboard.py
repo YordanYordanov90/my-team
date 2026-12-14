@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -9,7 +10,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from core.dashboard_view import build_dashboard_view
-from settings import load_settings
+from settings import ROOT_DIR, EnvSettings
 from storage import Storage
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -18,8 +19,7 @@ ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 
 def create_app(database_path: Path | None = None) -> FastAPI:
     if database_path is None:
-        settings = load_settings()
-        db_path = settings.database_path
+        db_path = ROOT_DIR / EnvSettings().database_path
     else:
         db_path = database_path
     storage = Storage(db_path)
@@ -30,15 +30,17 @@ def create_app(database_path: Path | None = None) -> FastAPI:
         host = request.headers.get("host", "").split(":")[0]
         if host not in ALLOWED_HOSTS:
             return HTMLResponse("Forbidden", status_code=403)
+        runs = []
+        unavailable = False
         if db_path.is_file():
-            storage.initialize()
-            runs = build_dashboard_view(storage)
-        else:
-            runs = []
+            try:
+                runs = build_dashboard_view(storage)
+            except sqlite3.Error:
+                unavailable = True
         response = TEMPLATES.TemplateResponse(
             request=request,
             name="index.html",
-            context={"runs": runs},
+            context={"runs": runs, "unavailable": unavailable},
         )
         response.headers["Cache-Control"] = "no-store"
         return response
@@ -49,9 +51,7 @@ def create_app(database_path: Path | None = None) -> FastAPI:
 def main() -> None:
     import uvicorn
 
-    settings = load_settings()
-    app = create_app(settings.database_path)
-    uvicorn.run(app, host="127.0.0.1", port=8000, log_level="info")
+    uvicorn.run(create_app(), host="127.0.0.1", port=8000, log_level="info")
 
 
 if __name__ == "__main__":

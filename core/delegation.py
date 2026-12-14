@@ -23,7 +23,7 @@ class DelegationState:
     max_delegations: int
     max_depth: int
     delegation_count: int = 0
-    call_chain: list[str] = field(default_factory=list)
+    findings: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -41,6 +41,7 @@ def can_delegate(
     target_role: str,
     *,
     channel_task: bool,
+    call_chain: tuple[str, ...] = (),
 ) -> str | None:
     if not channel_task:
         return "Delegation is not available in direct messages"
@@ -50,9 +51,9 @@ def can_delegate(
         return "Delegation limit reached"
     if target_role == caller_agent_id:
         return "Self-delegation is not allowed"
-    if target_role in state.call_chain:
+    if target_role in call_chain:
         return "Delegation cycle detected"
-    depth = len(state.call_chain)
+    depth = max(0, len(call_chain) - 1)
     if depth >= state.max_depth:
         return "Delegation depth limit reached"
     caller = settings.agents.get(caller_agent_id)
@@ -71,8 +72,3 @@ def can_delegate(
 
 def delegation_denied_message(reason: str) -> DelegationResult:
     return DelegationResult(status="unavailable", findings=reason, limitations=reason)
-
-
-def record_delegation(state: DelegationState, caller_agent_id: str) -> None:
-    state.delegation_count += 1
-    state.call_chain.append(caller_agent_id)

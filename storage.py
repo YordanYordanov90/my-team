@@ -80,11 +80,10 @@ class HistoryMessage:
 class Storage:
     def __init__(self, path: Path) -> None:
         self.path = path
-        self.path.parent.mkdir(parents=True, exist_ok=True)
 
     @contextmanager
     def connect(self, *, readonly: bool = False) -> Iterator[sqlite3.Connection]:
-        uri = f"file:{self.path}?mode={'ro' if readonly else 'rwc'}"
+        uri = f"{self.path.resolve().as_uri()}?mode={'ro' if readonly else 'rwc'}"
         conn = sqlite3.connect(uri, uri=True, timeout=30)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
@@ -96,6 +95,7 @@ class Storage:
             conn.close()
 
     def initialize(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as conn:
             current = conn.execute("PRAGMA user_version").fetchone()[0]
             if current < SCHEMA_VERSION:
@@ -166,7 +166,7 @@ class Storage:
             cur = conn.execute(
                 """
                 UPDATE runs SET status = ?, ended_at = ?
-                WHERE is_root = 1 AND status = ?
+                WHERE status = ?
                 """,
                 (RunStatus.INTERRUPTED, now, RunStatus.RUNNING),
             )
@@ -184,6 +184,13 @@ class Storage:
             ).fetchone()
         return _row_to_run(row) if row else None
 
+    def interrupt_children(self, root_id: str) -> None:
+        with self.connect() as conn:
+            conn.execute(
+                "UPDATE runs SET status = ?, ended_at = ? WHERE root_run_id = ? AND is_root = 0 AND status = ?",
+                (RunStatus.INTERRUPTED, _utc_now(), root_id, RunStatus.RUNNING),
+            )
+
     def claim_request(
         self,
         key: RequestKey,
@@ -195,6 +202,7 @@ class Storage:
     ) -> tuple[RequestDisposition, RunRecord | None]:
         now = _utc_now()
         with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             existing = conn.execute(
                 """
                 SELECT disposition, run_id FROM requests
@@ -400,6 +408,7 @@ class Storage:
         addressed_app_id: str | None,
         message_limit: int,
         char_limit: int,
+        exclude_message_ts: str | None = None,
     ) -> list[HistoryMessage]:
         query = """
             SELECT author, role, content, message_ts FROM messages
@@ -412,8 +421,11 @@ class Storage:
             query += " AND thread_ts = ?"
             params.append(thread_ts)
         if addressed_app_id is not None:
-            query += " AND (addressed_app_id IS NULL OR addressed_app_id = ?)"
+            query += " AND addressed_app_id = ?"
             params.append(addressed_app_id)
+        if exclude_message_ts is not None:
+            query += " AND (message_ts IS NULL OR message_ts <> ?)"
+            params.append(exclude_message_ts)
         query += " ORDER BY created_at DESC LIMIT ?"
         params.append(message_limit)
         with self.connect(readonly=True) as conn:

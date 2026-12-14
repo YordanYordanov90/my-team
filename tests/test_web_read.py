@@ -23,6 +23,10 @@ async def test_public_fixture_via_handler():
             class Resp:
                 url = outer_url
                 content_type = "text/plain"
+                status = 200
+
+                def raise_for_status(self):
+                    return None
 
                 async def __aenter__(self):
                     return self
@@ -33,8 +37,8 @@ async def test_public_fixture_via_handler():
                 @property
                 def content(self):
                     class C:
-                        async def read(self, n):
-                            return b"Hello web"
+                        async def iter_chunked(self, n):
+                            yield b"Hello web"
 
                     return C()
 

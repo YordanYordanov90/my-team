@@ -1,12 +1,13 @@
-"""Safe public HTTP(S) page reads."""
+"""Public HTTP(S) page reads with destination checks before connecting."""
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import socket
 from collections.abc import Callable
 from dataclasses import dataclass
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlsplit
 
 import aiohttp
 
@@ -21,70 +22,117 @@ class WebReadResult:
     text: str
 
 
-def _host_is_public(hostname: str, resolver: Callable[[str], list[str]] | None = None) -> str:
-    if not hostname:
-        raise WebReadError("Invalid URL host")
-    lowered = hostname.lower()
-    if lowered in {"localhost"} or lowered.endswith(".local"):
+def _check_address(address: str) -> None:
+    ip = ipaddress.ip_address(address)
+    if not ip.is_global or ip.is_multicast:
+        raise WebReadError("Non-public destination")
+
+
+def _parse_url(url: str):
+    try:
+        parsed = urlsplit(url)
+        host = parsed.hostname
+        port = parsed.port
+    except ValueError as exc:
+        raise WebReadError("Invalid URL") from exc
+    if parsed.scheme not in {"http", "https"} or not host:
+        raise WebReadError("Only absolute HTTP(S) URLs are allowed")
+    if parsed.username is not None or parsed.password is not None:
+        raise WebReadError("Credentials in URLs are not allowed")
+    if host.rstrip(".") == "localhost" or host.rstrip(".").endswith(".local"):
         raise WebReadError("Local destinations are not allowed")
     try:
-        literal = ipaddress.ip_address(lowered)
-        if literal.is_private or literal.is_loopback or literal.is_link_local or literal.is_reserved:
-            raise WebReadError("Non-public destination")
+        ipaddress.ip_address(host)
     except ValueError:
         pass
+    else:
+        _check_address(host)
+    return host, port
+
+
+def validate_public_url(url: str, resolver=None) -> str:
+    """Check a URL and resolved addresses for callers using an injected transport."""
+    host, _ = _parse_url(url)
     try:
-        if resolver is not None:
-            infos = resolver(hostname)
-        else:
-            infos = socket.getaddrinfo(hostname, None)
+        infos = resolver(host) if resolver else socket.getaddrinfo(host, None)
     except OSError as exc:
         raise WebReadError("Could not resolve host") from exc
+    if not infos:
+        raise WebReadError("Could not resolve host")
     for info in infos:
-        ip = info[4][0]
-        addr = ipaddress.ip_address(ip)
-        if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved:
-            raise WebReadError("Non-public destination")
-    return hostname
-
-
-def validate_public_url(url: str, resolver: Callable[[str], list[str]] | None = None) -> str:
-    parsed = urlparse(url)
-    if parsed.scheme not in {"http", "https"}:
-        raise WebReadError("Only HTTP(S) URLs are allowed")
-    if parsed.username or parsed.password:
-        raise WebReadError("Credentials in URLs are not allowed")
-    _host_is_public(parsed.hostname or "", resolver=resolver)
+        _check_address(info[4][0])
     return url
+
+
+class PublicResolver(aiohttp.abc.AbstractResolver):
+    """Supply the validated IPs directly to the connector."""
+
+    def __init__(self, resolver: Callable | None = None) -> None:
+        self.resolver = resolver
+
+    async def resolve(self, host, port=0, family=socket.AF_INET):
+        if self.resolver is None:
+            infos = await asyncio.get_running_loop().getaddrinfo(
+                host, port, family=family, type=socket.SOCK_STREAM,
+            )
+        else:
+            infos = await asyncio.to_thread(self.resolver, host)
+        if not infos:
+            raise WebReadError("Could not resolve host")
+        addresses = []
+        for address_family, _, protocol, _, address in infos:
+            _check_address(address[0])
+            addresses.append({
+                "hostname": host, "host": address[0], "port": port,
+                "family": address_family, "proto": protocol,
+                "flags": socket.AI_NUMERICHOST,
+            })
+        return addresses
+
+    async def close(self) -> None:
+        pass
 
 
 async def read_public_page(
     url: str,
     *,
     session: aiohttp.ClientSession | None = None,
-    resolver: Callable[[str], list[str]] | None = None,
+    resolver: Callable | None = None,
     max_bytes: int = 200_000,
     timeout_seconds: float = 8.0,
 ) -> WebReadResult:
-    validate_public_url(url, resolver=resolver)
-    own_session = session is None
-    session = session or aiohttp.ClientSession(
-        timeout=aiohttp.ClientTimeout(total=timeout_seconds),
-        trust_env=False,
-    )
+    injected = session is not None
+    if session is None:
+        session = aiohttp.ClientSession(
+            connector=aiohttp.TCPConnector(resolver=PublicResolver(resolver)),
+            cookie_jar=aiohttp.DummyCookieJar(),
+            trust_env=False,
+        )
     try:
-        async with session.get(url, allow_redirects=True) as response:
-            final_url = str(response.url)
-            validate_public_url(final_url, resolver=resolver)
-            if response.content_type and not any(
-                response.content_type.startswith(p) for p in ("text/", "application/json")
-            ):
-                raise WebReadError("Unsupported content type")
-            raw = await response.content.read(max_bytes + 1)
-            if len(raw) > max_bytes:
-                raise WebReadError("Response too large")
-            text = raw.decode("utf-8", errors="replace")
-            return WebReadResult(url=final_url, text=text[:20_000])
+        async with asyncio.timeout(timeout_seconds):
+            for _ in range(5):
+                _parse_url(url)
+                if injected:
+                    await asyncio.to_thread(validate_public_url, url, resolver)
+                async with session.get(url, allow_redirects=False) as response:
+                    if response.status in {301, 302, 303, 307, 308}:
+                        location = response.headers.get("Location")
+                        if not location:
+                            raise WebReadError("Redirect has no destination")
+                        url = urljoin(url, location)
+                        continue
+                    response.raise_for_status()
+                    if not response.content_type.startswith("text/"):
+                        raise WebReadError("Unsupported content type")
+                    body = bytearray()
+                    async for chunk in response.content.iter_chunked(8192):
+                        if len(body) + len(chunk) > max_bytes:
+                            raise WebReadError("Response too large")
+                        body.extend(chunk)
+                    return WebReadResult(str(response.url), body.decode("utf-8", errors="replace")[:20_000])
+            raise WebReadError("Too many redirects")
+    except (aiohttp.ClientError, OSError, TimeoutError) as exc:
+        raise WebReadError(f"Page retrieval failed ({type(exc).__name__})") from exc
     finally:
-        if own_session:
+        if not injected:
             await session.close()
