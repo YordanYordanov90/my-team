@@ -25,7 +25,19 @@ Launch the viewer with the same `DATABASE_PATH` used by the agent process.
 uv run --locked python -m integrations.dashboard
 ```
 
-Open [the local dashboard](http://127.0.0.1:8000). Stop it with Ctrl+C.
+Open [the legacy HTML viewer](http://127.0.0.1:8000). Stop it with Ctrl+C.
+
+### React dashboard (development)
+
+In a second terminal, start the API as above, then run the Vite client. API requests are proxied to `127.0.0.1:8000`.
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173). The overview polls `/api/overview` every five seconds while the tab is visible.
 
 ## Errors vs delivery
 
