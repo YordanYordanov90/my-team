@@ -5,18 +5,30 @@ description = "A personal team of AI agents in Slack"
 requires-python = ">=3.13"
 dependencies = [
     "aiohttp",
+    "fastapi",
+    "jinja2",
     "pydantic",
     "pydantic-ai-slim[openai]",
     "pydantic-settings",
     "pyyaml",
     "slack-bolt",
+    "uvicorn",
 ]
 
 [dependency-groups]
 dev = [
+    "httpx",
     "pytest",
+    "pytest-asyncio",
     "ruff",
 ]
 
 [tool.uv]
 package = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+
+[tool.ruff.lint.per-file-ignores]
+"core/execution.py" = ["BLE001"]
+"tests/test_local_flow.py" = ["BLE001", "S110"]

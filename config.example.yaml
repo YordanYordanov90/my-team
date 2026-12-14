@@ -1,0 +1,30 @@
+# Copy to config.local.yaml and adjust. Credential values stay in .env.
+
+channels:
+  - channel_id: C0000000000
+    eligible_agent_ids:
+      - product
+      - researcher
+      - developer
+
+slack_bindings:
+  - agent_id: product
+    slack_app_id: A0000000001
+    bot_user_id: U0000000001
+    enabled: true
+    bot_token_env: PRODUCT_SLACK_BOT_TOKEN
+    app_token_env: PRODUCT_SLACK_APP_TOKEN
+  - agent_id: researcher
+    slack_app_id: A0000000002
+    bot_user_id: U0000000002
+    enabled: true
+    bot_token_env: RESEARCHER_SLACK_BOT_TOKEN
+    app_token_env: RESEARCHER_SLACK_APP_TOKEN
+  - agent_id: developer
+    slack_app_id: A0000000003
+    bot_user_id: U0000000003
+    enabled: true
+    bot_token_env: DEVELOPER_SLACK_BOT_TOKEN
+    app_token_env: DEVELOPER_SLACK_APP_TOKEN
+
+repositories: []

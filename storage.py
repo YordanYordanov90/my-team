@@ -1,0 +1,481 @@
+"""SQLite persistence for requests, runs, messages, and usage."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from enum import StrEnum
+from pathlib import Path
+from typing import Any
+
+SCHEMA_VERSION = 1
+
+
+class RunStatus(StrEnum):
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    INTERRUPTED = "interrupted"
+
+
+class DeliveryState(StrEnum):
+    PENDING = "pending"
+    DELIVERED = "delivered"
+    FAILED = "failed"
+
+
+class RequestDisposition(StrEnum):
+    CLAIMED = "claimed"
+    BUSY = "busy"
+    DUPLICATE = "duplicate"
+
+
+@dataclass(frozen=True)
+class RequestKey:
+    workspace_id: str
+    conversation_id: str
+    message_ts: str
+
+    def as_tuple(self) -> tuple[str, str, str]:
+        return (self.workspace_id, self.conversation_id, self.message_ts)
+
+
+@dataclass
+class RunRecord:
+    id: str
+    root_run_id: str
+    parent_run_id: str | None
+    agent_id: str
+    workspace_id: str
+    conversation_id: str
+    channel_id: str | None
+    thread_ts: str | None
+    message_ts: str
+    binding_agent_id: str
+    status: RunStatus
+    started_at: str
+    ended_at: str | None
+    failure_summary: str | None
+    answer: str | None
+    delivery_state: DeliveryState
+    delivery_error: str | None
+    usage_json: str | None
+    slack_permalink: str | None
+    is_root: bool
+
+
+@dataclass
+class HistoryMessage:
+    author: str
+    role: str
+    content: str
+    message_ts: str | None = None
+
+
+class Storage:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+    @contextmanager
+    def connect(self, *, readonly: bool = False) -> Iterator[sqlite3.Connection]:
+        uri = f"file:{self.path}?mode={'ro' if readonly else 'rwc'}"
+        conn = sqlite3.connect(uri, uri=True, timeout=30)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        try:
+            yield conn
+            if not readonly:
+                conn.commit()
+        finally:
+            conn.close()
+
+    def initialize(self) -> None:
+        with self.connect() as conn:
+            current = conn.execute("PRAGMA user_version").fetchone()[0]
+            if current < SCHEMA_VERSION:
+                self._create_schema(conn)
+                conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+    def _create_schema(self, conn: sqlite3.Connection) -> None:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS requests (
+                workspace_id TEXT NOT NULL,
+                conversation_id TEXT NOT NULL,
+                message_ts TEXT NOT NULL,
+                disposition TEXT NOT NULL,
+                run_id TEXT,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (workspace_id, conversation_id, message_ts)
+            );
+
+            CREATE TABLE IF NOT EXISTS runs (
+                id TEXT PRIMARY KEY,
+                root_run_id TEXT NOT NULL,
+                parent_run_id TEXT,
+                agent_id TEXT NOT NULL,
+                binding_agent_id TEXT NOT NULL,
+                workspace_id TEXT NOT NULL,
+                conversation_id TEXT NOT NULL,
+                channel_id TEXT,
+                thread_ts TEXT,
+                message_ts TEXT NOT NULL,
+                status TEXT NOT NULL,
+                started_at TEXT NOT NULL,
+                ended_at TEXT,
+                failure_summary TEXT,
+                answer TEXT,
+                delivery_state TEXT NOT NULL,
+                delivery_error TEXT,
+                usage_json TEXT,
+                slack_permalink TEXT,
+                is_root INTEGER NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_runs_root ON runs(root_run_id);
+            CREATE INDEX IF NOT EXISTS idx_runs_status ON runs(status, is_root);
+
+            CREATE TABLE IF NOT EXISTS messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id TEXT NOT NULL,
+                scope_kind TEXT NOT NULL,
+                scope_id TEXT NOT NULL,
+                thread_ts TEXT,
+                addressed_app_id TEXT,
+                author TEXT NOT NULL,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                message_ts TEXT,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_messages_scope
+                ON messages(workspace_id, scope_kind, scope_id, thread_ts, created_at);
+            """
+        )
+
+    def mark_interrupted_runs(self) -> int:
+        now = _utc_now()
+        with self.connect() as conn:
+            cur = conn.execute(
+                """
+                UPDATE runs SET status = ?, ended_at = ?
+                WHERE is_root = 1 AND status = ?
+                """,
+                (RunStatus.INTERRUPTED, now, RunStatus.RUNNING),
+            )
+            return cur.rowcount
+
+    def get_active_root_run(self) -> RunRecord | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM runs
+                WHERE is_root = 1 AND status = ?
+                ORDER BY started_at DESC LIMIT 1
+                """,
+                (RunStatus.RUNNING,),
+            ).fetchone()
+        return _row_to_run(row) if row else None
+
+    def claim_request(
+        self,
+        key: RequestKey,
+        *,
+        agent_id: str,
+        binding_agent_id: str,
+        channel_id: str | None,
+        thread_ts: str | None,
+    ) -> tuple[RequestDisposition, RunRecord | None]:
+        now = _utc_now()
+        with self.connect() as conn:
+            existing = conn.execute(
+                """
+                SELECT disposition, run_id FROM requests
+                WHERE workspace_id = ? AND conversation_id = ? AND message_ts = ?
+                """,
+                key.as_tuple(),
+            ).fetchone()
+            if existing:
+                return RequestDisposition.DUPLICATE, None
+
+            active = conn.execute(
+                """
+                SELECT id FROM runs WHERE is_root = 1 AND status = ? LIMIT 1
+                """,
+                (RunStatus.RUNNING,),
+            ).fetchone()
+            if active:
+                conn.execute(
+                    """
+                    INSERT INTO requests (
+                        workspace_id, conversation_id, message_ts, disposition, run_id, created_at
+                    ) VALUES (?, ?, ?, ?, NULL, ?)
+                    """,
+                    (*key.as_tuple(), RequestDisposition.BUSY, now),
+                )
+                return RequestDisposition.BUSY, None
+
+            run_id = str(uuid.uuid4())
+            conn.execute(
+                """
+                INSERT INTO runs (
+                    id, root_run_id, parent_run_id, agent_id, binding_agent_id,
+                    workspace_id, conversation_id, channel_id, thread_ts, message_ts,
+                    status, started_at, ended_at, failure_summary, answer,
+                    delivery_state, delivery_error, usage_json, slack_permalink, is_root
+                ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, NULL, NULL, NULL, 1)
+                """,
+                (
+                    run_id,
+                    run_id,
+                    agent_id,
+                    binding_agent_id,
+                    key.workspace_id,
+                    key.conversation_id,
+                    channel_id,
+                    thread_ts,
+                    key.message_ts,
+                    RunStatus.RUNNING,
+                    now,
+                    DeliveryState.PENDING,
+                ),
+            )
+            conn.execute(
+                """
+                INSERT INTO requests (
+                    workspace_id, conversation_id, message_ts, disposition, run_id, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (*key.as_tuple(), RequestDisposition.CLAIMED, run_id, now),
+            )
+            row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+        return RequestDisposition.CLAIMED, _row_to_run(row)
+
+    def finish_run(
+        self,
+        run_id: str,
+        *,
+        status: RunStatus,
+        answer: str | None = None,
+        failure_summary: str | None = None,
+        usage: dict[str, Any] | None = None,
+    ) -> None:
+        now = _utc_now()
+        usage_json = json.dumps(usage) if usage is not None else None
+        with self.connect() as conn:
+            conn.execute(
+                """
+                UPDATE runs
+                SET status = ?, ended_at = ?, answer = ?, failure_summary = ?, usage_json = ?
+                WHERE id = ?
+                """,
+                (status, now, answer, failure_summary, usage_json, run_id),
+            )
+
+    def update_delivery(
+        self,
+        run_id: str,
+        *,
+        state: DeliveryState,
+        error: str | None = None,
+        permalink: str | None = None,
+    ) -> None:
+        with self.connect() as conn:
+            conn.execute(
+                """
+                UPDATE runs
+                SET delivery_state = ?, delivery_error = ?,
+                    slack_permalink = COALESCE(?, slack_permalink)
+                WHERE id = ?
+                """,
+                (state, error, permalink, run_id),
+            )
+
+    def get_run(self, run_id: str) -> RunRecord | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+        return _row_to_run(row) if row else None
+
+    def create_child_run(
+        self,
+        *,
+        root_run_id: str,
+        parent_run_id: str,
+        agent_id: str,
+        binding_agent_id: str,
+        workspace_id: str,
+        conversation_id: str,
+        channel_id: str | None,
+        thread_ts: str | None,
+        message_ts: str,
+    ) -> RunRecord:
+        run_id = str(uuid.uuid4())
+        now = _utc_now()
+        with self.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO runs (
+                    id, root_run_id, parent_run_id, agent_id, binding_agent_id,
+                    workspace_id, conversation_id, channel_id, thread_ts, message_ts,
+                    status, started_at, ended_at, failure_summary, answer,
+                    delivery_state, delivery_error, usage_json, slack_permalink, is_root
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, NULL, NULL, NULL, 0)
+                """,
+                (
+                    run_id,
+                    root_run_id,
+                    parent_run_id,
+                    agent_id,
+                    binding_agent_id,
+                    workspace_id,
+                    conversation_id,
+                    channel_id,
+                    thread_ts,
+                    message_ts,
+                    RunStatus.RUNNING,
+                    now,
+                    DeliveryState.PENDING,
+                ),
+            )
+            row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+        return _row_to_run(row)
+
+    def list_child_runs(self, parent_run_id: str) -> list[RunRecord]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM runs WHERE parent_run_id = ? ORDER BY started_at",
+                (parent_run_id,),
+            ).fetchall()
+        return [_row_to_run(r) for r in rows]
+
+    def save_message(
+        self,
+        *,
+        workspace_id: str,
+        scope_kind: str,
+        scope_id: str,
+        thread_ts: str | None,
+        addressed_app_id: str | None,
+        author: str,
+        role: str,
+        content: str,
+        message_ts: str | None = None,
+    ) -> None:
+        with self.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO messages (
+                    workspace_id, scope_kind, scope_id, thread_ts, addressed_app_id,
+                    author, role, content, message_ts, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    workspace_id,
+                    scope_kind,
+                    scope_id,
+                    thread_ts,
+                    addressed_app_id,
+                    author,
+                    role,
+                    content,
+                    message_ts,
+                    _utc_now(),
+                ),
+            )
+
+    def load_history(
+        self,
+        *,
+        workspace_id: str,
+        scope_kind: str,
+        scope_id: str,
+        thread_ts: str | None,
+        addressed_app_id: str | None,
+        message_limit: int,
+        char_limit: int,
+    ) -> list[HistoryMessage]:
+        query = """
+            SELECT author, role, content, message_ts FROM messages
+            WHERE workspace_id = ? AND scope_kind = ? AND scope_id = ?
+        """
+        params: list[Any] = [workspace_id, scope_kind, scope_id]
+        if thread_ts is None:
+            query += " AND thread_ts IS NULL"
+        else:
+            query += " AND thread_ts = ?"
+            params.append(thread_ts)
+        if addressed_app_id is not None:
+            query += " AND (addressed_app_id IS NULL OR addressed_app_id = ?)"
+            params.append(addressed_app_id)
+        query += " ORDER BY created_at DESC LIMIT ?"
+        params.append(message_limit)
+        with self.connect(readonly=True) as conn:
+            rows = conn.execute(query, params).fetchall()
+        messages = [
+            HistoryMessage(
+                author=row["author"],
+                role=row["role"],
+                content=row["content"],
+                message_ts=row["message_ts"],
+            )
+            for row in reversed(rows)
+        ]
+        return _trim_history(messages, char_limit)
+
+    def list_recent_root_runs(self, limit: int = 20) -> list[RunRecord]:
+        with self.connect(readonly=True) as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM runs WHERE is_root = 1
+                ORDER BY started_at DESC LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        return [_row_to_run(r) for r in rows]
+
+
+def _trim_history(messages: list[HistoryMessage], char_limit: int) -> list[HistoryMessage]:
+    total = 0
+    kept: list[HistoryMessage] = []
+    for msg in reversed(messages):
+        total += len(msg.content)
+        if total > char_limit:
+            break
+        kept.append(msg)
+    return list(reversed(kept))
+
+
+def _utc_now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _row_to_run(row: sqlite3.Row) -> RunRecord:
+    return RunRecord(
+        id=row["id"],
+        root_run_id=row["root_run_id"],
+        parent_run_id=row["parent_run_id"],
+        agent_id=row["agent_id"],
+        workspace_id=row["workspace_id"],
+        conversation_id=row["conversation_id"],
+        channel_id=row["channel_id"],
+        thread_ts=row["thread_ts"],
+        message_ts=row["message_ts"],
+        binding_agent_id=row["binding_agent_id"],
+        status=RunStatus(row["status"]),
+        started_at=row["started_at"],
+        ended_at=row["ended_at"],
+        failure_summary=row["failure_summary"],
+        answer=row["answer"],
+        delivery_state=DeliveryState(row["delivery_state"]),
+        delivery_error=row["delivery_error"],
+        usage_json=row["usage_json"],
+        slack_permalink=row["slack_permalink"],
+        is_root=bool(row["is_root"]),
+    )

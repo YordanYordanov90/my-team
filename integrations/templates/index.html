@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="refresh" content="5" />
+  <title>Personal Agents</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border: 1px solid #ccc; padding: 0.5rem; text-align: left; }
+    .error { color: #a00; }
+  </style>
+</head>
+<body>
+  <h1>Recent runs</h1>
+  {% if runs %}
+  <table>
+    <thead>
+      <tr>
+        <th>Agent</th>
+        <th>Status</th>
+        <th>Started</th>
+        <th>Ended</th>
+        <th>Usage</th>
+        <th>Slack</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for run in runs %}
+      <tr>
+        <td>{{ run.agent_id }}</td>
+        <td>{{ run.status }}</td>
+        <td>{{ run.started_at }}</td>
+        <td>{{ run.ended_at or "—" }}</td>
+        <td>{% if run.usage %}{{ run.usage.total_tokens or run.usage.get('total_tokens') }}{% else %}—{% endif %}</td>
+        <td>
+          {% if run.slack_permalink %}
+          <a href="{{ run.slack_permalink }}">Open thread</a>
+          {% else %}—{% endif %}
+        </td>
+      </tr>
+      {% if run.error %}
+      <tr><td colspan="6" class="error">{{ run.error }}</td></tr>
+      {% endif %}
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>No runs recorded yet.</p>
+  {% endif %}
+</body>
+</html>
