@@ -13,7 +13,14 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+
+
+class ProgressEventKind(StrEnum):
+    TOOL_STARTED = "tool_started"
+    TOOL_COMPLETED = "tool_completed"
+    TOOL_FAILED = "tool_failed"
+    DELIVERY_CHANGED = "delivery_changed"
 
 
 class RunStatus(StrEnum):
@@ -69,6 +76,20 @@ class RunRecord:
     is_root: bool
 
 
+@dataclass(frozen=True)
+class ProgressEvent:
+    id: int
+    run_id: str
+    root_run_id: str
+    kind: ProgressEventKind
+    occurred_at: str
+    tool_id: str | None
+    invocation_id: str | None
+    outcome: str | None
+    delivery_state: str | None
+    delivery_error: str | None
+
+
 @dataclass
 class HistoryMessage:
     author: str
@@ -111,8 +132,11 @@ class Storage:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as conn:
             current = conn.execute("PRAGMA user_version").fetchone()[0]
-            if current < SCHEMA_VERSION:
+            if current == 0:
                 self._create_schema(conn)
+                conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            elif current < SCHEMA_VERSION:
+                self._migrate(conn, current)
                 conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     def _create_schema(self, conn: sqlite3.Connection) -> None:
@@ -172,6 +196,35 @@ class Storage:
                 ON messages(workspace_id, scope_kind, scope_id, thread_ts, created_at);
             """
         )
+        self._create_progress_events_table(conn)
+
+    def _create_progress_events_table(self, conn: sqlite3.Connection) -> None:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS progress_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                run_id TEXT NOT NULL,
+                root_run_id TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                occurred_at TEXT NOT NULL,
+                tool_id TEXT,
+                invocation_id TEXT,
+                outcome TEXT,
+                delivery_state TEXT,
+                delivery_error TEXT,
+                FOREIGN KEY (run_id) REFERENCES runs(id)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_progress_events_root
+                ON progress_events(root_run_id, id);
+            CREATE INDEX IF NOT EXISTS idx_progress_events_run
+                ON progress_events(run_id, id);
+            """
+        )
+
+    def _migrate(self, conn: sqlite3.Connection, from_version: int) -> None:
+        if from_version < 2:
+            self._create_progress_events_table(conn)
 
     def mark_interrupted_runs(self) -> int:
         now = _utc_now()
@@ -327,6 +380,56 @@ class Storage:
                 """,
                 (state, error, permalink, run_id),
             )
+
+    def insert_progress_event(
+        self,
+        *,
+        run_id: str,
+        root_run_id: str,
+        kind: ProgressEventKind | str,
+        tool_id: str | None = None,
+        invocation_id: str | None = None,
+        outcome: str | None = None,
+        delivery_state: str | None = None,
+        delivery_error: str | None = None,
+    ) -> int:
+        kind_value = kind.value if isinstance(kind, ProgressEventKind) else kind
+        with self.connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO progress_events (
+                    run_id, root_run_id, kind, occurred_at,
+                    tool_id, invocation_id, outcome, delivery_state, delivery_error
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    run_id,
+                    root_run_id,
+                    kind_value,
+                    _utc_now(),
+                    tool_id,
+                    invocation_id,
+                    outcome,
+                    delivery_state,
+                    delivery_error,
+                ),
+            )
+            return int(cur.lastrowid)
+
+    def list_progress_events_for_root(
+        self, *, workspace_id: str, root_run_id: str
+    ) -> list[ProgressEvent]:
+        with self.connect(readonly=True) as conn:
+            rows = conn.execute(
+                """
+                SELECT e.* FROM progress_events e
+                INNER JOIN runs r ON r.id = e.run_id
+                WHERE e.root_run_id = ? AND r.workspace_id = ?
+                ORDER BY e.id ASC
+                """,
+                (root_run_id, workspace_id),
+            ).fetchall()
+        return [_row_to_progress_event(row) for row in rows]
 
     def get_run(self, run_id: str) -> RunRecord | None:
         with self.connect(readonly=True) as conn:
@@ -747,6 +850,21 @@ def _trim_history(messages: list[HistoryMessage], char_limit: int) -> list[Histo
 
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def _row_to_progress_event(row: sqlite3.Row) -> ProgressEvent:
+    return ProgressEvent(
+        id=row["id"],
+        run_id=row["run_id"],
+        root_run_id=row["root_run_id"],
+        kind=ProgressEventKind(row["kind"]),
+        occurred_at=row["occurred_at"],
+        tool_id=row["tool_id"],
+        invocation_id=row["invocation_id"],
+        outcome=row["outcome"],
+        delivery_state=row["delivery_state"],
+        delivery_error=row["delivery_error"],
+    )
 
 
 def _row_to_run(row: sqlite3.Row) -> RunRecord:

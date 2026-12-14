@@ -18,6 +18,7 @@ from core.delegation import (
     can_delegate,
     delegation_denied_message,
 )
+from core.progress import ProgressRecorder
 from core.routing import eligible_bindings_for_channel
 from core.runtime import AgentRuntime, safe_failure_message
 from settings import AppSettings, SlackBinding
@@ -169,11 +170,27 @@ class ExecutionEngine:
                 text=text,
                 thread_ts=_reply_thread(message),
             )
+            self._record_delivery(run_id, run_id, DeliveryState.DELIVERED)
             storage.update_delivery(run_id, state=DeliveryState.DELIVERED)
         except Exception as exc:
+            self._record_delivery(run_id, run_id, DeliveryState.FAILED, type(exc).__name__)
             storage.update_delivery(
                 run_id, state=DeliveryState.FAILED, error=type(exc).__name__
             )
+
+    def _record_delivery(
+        self,
+        run_id: str,
+        root_run_id: str,
+        state: DeliveryState,
+        error: str | None = None,
+    ) -> None:
+        ProgressRecorder(self.services.storage).delivery_changed(
+            run_id=run_id,
+            root_run_id=root_run_id,
+            state=state,
+            error=error,
+        )
 
     async def _execute_run(
         self,
@@ -239,9 +256,11 @@ class ExecutionEngine:
                 thread_ts=thread_ts,
             )
         except Exception as exc:
+            self._record_delivery(run_id, run_id, DeliveryState.FAILED, type(exc).__name__)
             storage.update_delivery(run_id, state=DeliveryState.FAILED, error=type(exc).__name__)
             return
 
+        self._record_delivery(run_id, run_id, DeliveryState.DELIVERED)
         storage.update_delivery(run_id, state=DeliveryState.DELIVERED)
         storage.save_message(
             workspace_id=message.workspace_id,
@@ -275,8 +294,14 @@ class ExecutionEngine:
             if peer in eligible and peer not in chain and self.poster_for(peer) is not None
         )
         return ToolExecutionContext(
-            chain[-1], root_id, not message.is_dm, budget,
-            extras={"delegate": delegate, "peer_ids": peers} if peers else {}, usage=usage,
+            agent_id=chain[-1],
+            run_id=run_id,
+            root_run_id=root_id,
+            channel_task=not message.is_dm,
+            budget=budget,
+            extras={"delegate": delegate, "peer_ids": peers} if peers else {},
+            usage=usage,
+            progress=ProgressRecorder(self.services.storage),
         )
 
     async def _delegate(
@@ -316,6 +341,7 @@ class ExecutionEngine:
         except Exception as exc:
             failure = "Target Slack app could not post to the channel"
             storage.finish_run(child.id, status=RunStatus.FAILED, failure_summary=failure)
+            self._record_delivery(child.id, root_id, DeliveryState.FAILED, type(exc).__name__)
             storage.update_delivery(child.id, state=DeliveryState.FAILED, error=type(exc).__name__)
             return delegation_denied_message(failure)
 
@@ -346,8 +372,10 @@ class ExecutionEngine:
                 channel=message.conversation_id, thread_ts=thread_ts, text=outcome.findings,
             )
         except Exception as exc:
+            self._record_delivery(child.id, root_id, DeliveryState.FAILED, type(exc).__name__)
             storage.update_delivery(child.id, state=DeliveryState.FAILED, error=type(exc).__name__)
         else:
+            self._record_delivery(child.id, root_id, DeliveryState.DELIVERED)
             storage.update_delivery(child.id, state=DeliveryState.DELIVERED)
             if outcome.status == "completed":
                 storage.save_message(
