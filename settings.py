@@ -74,6 +74,31 @@ class EnvSettings(BaseSettings):
     model_execution_enabled: bool = False  # set MODEL_EXECUTION_ENABLED=true for live model replies
 
 
+class DashboardSettings(BaseModel):
+    """Viewer configuration without Slack or model credentials."""
+
+    workspace_id: str
+    agents: dict[str, AgentDefinition]
+    enabled_agent_ids: frozenset[str]
+
+    def agent_display_name(self, agent_id: str) -> str:
+        agent = self.agents.get(agent_id)
+        if agent is None:
+            return agent_id
+        return agent.name
+
+
+def validate_dashboard_settings(settings: DashboardSettings) -> list[str]:
+    errors: list[str] = []
+    if not settings.workspace_id:
+        errors.append("Missing SLACK_WORKSPACE_ID")
+    agent_ids = set(settings.agents)
+    for agent_id in settings.enabled_agent_ids:
+        if agent_id not in agent_ids:
+            errors.append(f"Enabled binding references unknown agent id {agent_id!r}")
+    return errors
+
+
 class AppSettings(BaseModel):
     env: EnvSettings
     agents: dict[str, AgentDefinition]
@@ -109,6 +134,14 @@ class AppSettings(BaseModel):
         if agent is None:
             raise ValueError(f"Unknown agent id {binding.agent_id!r} for Slack binding")
         return agent
+
+    @property
+    def dashboard_settings(self) -> DashboardSettings:
+        return DashboardSettings(
+            workspace_id=self.env.slack_workspace_id,
+            agents=self.agents,
+            enabled_agent_ids=frozenset(b.agent_id for b in self.enabled_bindings),
+        )
 
 
 class ConfigValidationError(Exception):
@@ -224,6 +257,37 @@ def validate_app_settings(settings: AppSettings) -> list[str]:
                 errors.append(f"Agent {agent.id!r} has empty tool id")
 
     return errors
+
+
+def load_dashboard_settings(
+    *,
+    env: dict[str, str] | None = None,
+    config_path: Path | None = None,
+    agents_dir: Path | None = None,
+) -> DashboardSettings:
+    values = {**dotenv_values(".env"), **os.environ} if env is None else env
+    normalized = {key.lower(): value for key, value in values.items() if value is not None}
+    env_settings = EnvSettings(
+        _env_file=None,
+        **{
+            name: normalized.get(name, field.default)
+            for name, field in EnvSettings.model_fields.items()
+        },
+    )
+    agents = load_agent_definitions(agents_dir or AGENTS_DIR)
+    local = load_local_config(config_path or DEFAULT_CONFIG_PATH)
+    enabled = frozenset(
+        binding.agent_id for binding in local.slack_bindings if binding.enabled
+    )
+    settings = DashboardSettings(
+        workspace_id=env_settings.slack_workspace_id,
+        agents=agents,
+        enabled_agent_ids=enabled,
+    )
+    errors = validate_dashboard_settings(settings)
+    if errors:
+        raise ConfigValidationError(errors)
+    return settings
 
 
 def load_settings(

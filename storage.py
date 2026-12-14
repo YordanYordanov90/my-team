@@ -172,16 +172,25 @@ class Storage:
             )
             return cur.rowcount
 
-    def get_active_root_run(self) -> RunRecord | None:
-        with self.connect() as conn:
-            row = conn.execute(
+    def get_active_root_run(
+        self, *, workspace_id: str | None = None
+    ) -> RunRecord | None:
+        with self.connect(readonly=True) as conn:
+            if workspace_id is None:
+                query = """
+                    SELECT * FROM runs
+                    WHERE is_root = 1 AND status = ?
+                    ORDER BY started_at DESC LIMIT 1
                 """
-                SELECT * FROM runs
-                WHERE is_root = 1 AND status = ?
-                ORDER BY started_at DESC LIMIT 1
-                """,
-                (RunStatus.RUNNING,),
-            ).fetchone()
+                params: tuple[Any, ...] = (RunStatus.RUNNING,)
+            else:
+                query = """
+                    SELECT * FROM runs
+                    WHERE is_root = 1 AND status = ? AND workspace_id = ?
+                    ORDER BY started_at DESC LIMIT 1
+                """
+                params = (RunStatus.RUNNING, workspace_id)
+            row = conn.execute(query, params).fetchone()
         return _row_to_run(row) if row else None
 
     def interrupt_children(self, root_id: str) -> None:
@@ -307,7 +316,7 @@ class Storage:
             )
 
     def get_run(self, run_id: str) -> RunRecord | None:
-        with self.connect() as conn:
+        with self.connect(readonly=True) as conn:
             row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
         return _row_to_run(row) if row else None
 
@@ -356,12 +365,136 @@ class Storage:
         return _row_to_run(row)
 
     def list_child_runs(self, parent_run_id: str) -> list[RunRecord]:
-        with self.connect() as conn:
+        with self.connect(readonly=True) as conn:
             rows = conn.execute(
                 "SELECT * FROM runs WHERE parent_run_id = ? ORDER BY started_at",
                 (parent_run_id,),
             ).fetchall()
         return [_row_to_run(r) for r in rows]
+
+    def list_runs_for_root(
+        self, *, workspace_id: str, root_run_id: str
+    ) -> list[RunRecord]:
+        with self.connect(readonly=True) as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM runs
+                WHERE workspace_id = ? AND root_run_id = ? AND is_root = 0
+                ORDER BY started_at, id
+                """,
+                (workspace_id, root_run_id),
+            ).fetchall()
+        return [_row_to_run(r) for r in rows]
+
+    def list_recent_finished_roots(
+        self, *, workspace_id: str, limit: int = 20
+    ) -> list[RunRecord]:
+        finished = (
+            RunStatus.COMPLETED,
+            RunStatus.FAILED,
+            RunStatus.INTERRUPTED,
+        )
+        placeholders = ", ".join("?" for _ in finished)
+        with self.connect(readonly=True) as conn:
+            rows = conn.execute(
+                f"""
+                SELECT * FROM runs
+                WHERE workspace_id = ? AND is_root = 1
+                  AND status IN ({placeholders})
+                ORDER BY COALESCE(ended_at, started_at) DESC, id DESC
+                LIMIT ?
+                """,
+                (workspace_id, *finished, limit),
+            ).fetchall()
+        return [_row_to_run(r) for r in rows]
+
+    def summarize_roots_for_period(
+        self,
+        *,
+        workspace_id: str,
+        period_start: str,
+        period_end: str,
+    ) -> tuple[int, int, int, int | None, int | None, bool]:
+        """Return started, finished, failed/interrupted, tokens, requests, usage_complete."""
+        with self.connect(readonly=True) as conn:
+            started_row = conn.execute(
+                """
+                SELECT COUNT(*) FROM runs
+                WHERE workspace_id = ? AND is_root = 1
+                  AND started_at >= ? AND started_at < ?
+                """,
+                (workspace_id, period_start, period_end),
+            ).fetchone()
+            finished_row = conn.execute(
+                """
+                SELECT COUNT(*) FROM runs
+                WHERE workspace_id = ? AND is_root = 1
+                  AND status = ? AND ended_at >= ? AND ended_at < ?
+                """,
+                (
+                    workspace_id,
+                    RunStatus.COMPLETED,
+                    period_start,
+                    period_end,
+                ),
+            ).fetchone()
+            failed_row = conn.execute(
+                """
+                SELECT COUNT(*) FROM runs
+                WHERE workspace_id = ? AND is_root = 1
+                  AND status IN (?, ?) AND ended_at >= ? AND ended_at < ?
+                """,
+                (
+                    workspace_id,
+                    RunStatus.FAILED,
+                    RunStatus.INTERRUPTED,
+                    period_start,
+                    period_end,
+                ),
+            ).fetchone()
+            usage_rows = conn.execute(
+                """
+                SELECT usage_json FROM runs
+                WHERE workspace_id = ? AND is_root = 1
+                  AND started_at >= ? AND started_at < ?
+                """,
+                (workspace_id, period_start, period_end),
+            ).fetchall()
+
+        roots_started = int(started_row[0])
+        roots_finished = int(finished_row[0])
+        roots_failed = int(failed_row[0])
+
+        total_tokens = 0
+        total_requests = 0
+        roots_with_usage = 0
+        for row in usage_rows:
+            raw = row["usage_json"]
+            if not raw:
+                continue
+            roots_with_usage += 1
+            try:
+                usage = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(usage, dict):
+                continue
+            tokens = usage.get("total_tokens")
+            requests = usage.get("requests")
+            if isinstance(tokens, int):
+                total_tokens += tokens
+            if isinstance(requests, int):
+                total_requests += requests
+
+        usage_complete = roots_started == 0 or roots_with_usage == roots_started
+        return (
+            roots_started,
+            roots_finished,
+            roots_failed,
+            total_tokens if roots_with_usage else None,
+            total_requests if roots_with_usage else None,
+            usage_complete,
+        )
 
     def save_message(
         self,
@@ -441,15 +574,27 @@ class Storage:
         ]
         return _trim_history(messages, char_limit)
 
-    def list_recent_root_runs(self, limit: int = 20) -> list[RunRecord]:
+    def list_recent_root_runs(
+        self, limit: int = 20, *, workspace_id: str | None = None
+    ) -> list[RunRecord]:
         with self.connect(readonly=True) as conn:
-            rows = conn.execute(
-                """
-                SELECT * FROM runs WHERE is_root = 1
-                ORDER BY started_at DESC LIMIT ?
-                """,
-                (limit,),
-            ).fetchall()
+            if workspace_id is None:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM runs WHERE is_root = 1
+                    ORDER BY started_at DESC LIMIT ?
+                    """,
+                    (limit,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM runs
+                    WHERE is_root = 1 AND workspace_id = ?
+                    ORDER BY started_at DESC LIMIT ?
+                    """,
+                    (workspace_id, limit),
+                ).fetchall()
         return [_row_to_run(r) for r in rows]
 
 

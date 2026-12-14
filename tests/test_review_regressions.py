@@ -161,7 +161,9 @@ async def test_shared_channel_runs_real_delegation_tools(local_settings):
         posts = service.client_for(role).posts
         assert posts[-1]["text"] == expected
         assert all(post["thread_ts"] == body["event"]["ts"] for post in posts)
-    dashboard = TestClient(create_app(cfg.database_path))
+    dashboard = TestClient(
+        create_app(cfg.database_path, dashboard_settings=cfg.dashboard_settings)
+    )
     response = dashboard.get("/", headers={"Host": "127.0.0.1"})
     assert "researcher (contributor)" in response.text
     assert "developer (contributor)" in response.text
