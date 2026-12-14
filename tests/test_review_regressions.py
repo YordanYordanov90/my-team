@@ -164,9 +164,17 @@ async def test_shared_channel_runs_real_delegation_tools(local_settings):
     dashboard = TestClient(
         create_app(cfg.database_path, dashboard_settings=cfg.dashboard_settings)
     )
-    response = dashboard.get("/", headers={"Host": "127.0.0.1"})
-    assert "researcher (contributor)" in response.text
-    assert "developer (contributor)" in response.text
+    detail = dashboard.get(
+        f"/api/tasks/{root.id}",
+        headers={"Host": "127.0.0.1"},
+    )
+    assert detail.status_code == 200
+    runs = detail.json()["runs"]
+    assert {run["agent_id"] for run in runs} == {
+        "product",
+        "researcher",
+        "developer",
+    }
 
 
 async def test_threaded_dm_context_and_permalink_failure(local_settings):

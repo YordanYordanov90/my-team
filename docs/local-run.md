@@ -19,25 +19,30 @@ Send a DM to each app. For the shared-thread check, mention Product in the confi
 
 ## Read-only dashboard
 
-Launch the viewer with the same `DATABASE_PATH` used by the agent process.
-
-```bash
-uv run --locked python -m integrations.dashboard
-```
-
-Open [the legacy HTML viewer](http://127.0.0.1:8000). Stop it with Ctrl+C.
-
-### React dashboard (development)
-
-In a second terminal, start the API as above, then run the Vite client. API requests are proxied to `127.0.0.1:8000`.
+Build the React client once (or after frontend changes), then launch the viewer with the same `DATABASE_PATH` used by the agent process.
 
 ```bash
 cd frontend
 npm install
+npm run build
+cd ..
+uv run --locked python -m integrations.dashboard
+```
+
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000). The API and UI share that origin. Task pages work at direct URLs such as `/tasks/{id}`. Stop the viewer with Ctrl+C.
+
+The Slack runtime (`python -m main`) does not require frontend assets.
+
+### React dashboard (development)
+
+For hot reload, start the API as above, then run Vite in a second terminal. API requests are proxied to `127.0.0.1:8000`.
+
+```bash
+cd frontend
 npm run dev
 ```
 
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Overview and Tasks poll `/api/overview`, `/api/tasks`, and `/api/tasks/{id}` every five seconds while the tab is visible. Task list filters, pagination, and the optional inspector (`?inspect=`) live in the URL so they survive opening a task and returning.
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Poll intervals, filters, and inspectors match the production build served on port 8000.
 
 ## Errors vs delivery
 

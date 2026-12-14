@@ -151,7 +151,7 @@ See the [dashboard product scope](product.md#web-dashboard) and [implementation 
 
 ### Current viewer
 
-[`integrations/dashboard.py`](../integrations/dashboard.py) serves a local FastAPI and Jinja page at `127.0.0.1:8000`. [`core/dashboard_view.py`](../core/dashboard_view.py) projects the latest 20 root runs and flattens two levels of contributions. The page refreshes every five seconds. [`storage.py`](../storage.py) opens recent roots read-only, but the child lookup currently uses the default writable connection. The database records runs and delivery outcomes. It has no durable per-tool timeline.
+[`integrations/dashboard.py`](../integrations/dashboard.py) serves a local FastAPI app at `127.0.0.1:8000` with typed JSON under `/api` and the production React build from `frontend/dist`. The client polls every five seconds while visible. [`core/dashboard_view.py`](../core/dashboard_view.py) and related dashboard modules project runs, tasks, activity, agents and usage through read-only SQLite queries. The database records runs, delivery outcomes and optional progress events.
 
 ### Planned boundaries
 

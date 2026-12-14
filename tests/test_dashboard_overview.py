@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from integrations.dashboard import create_app
 from settings import load_dashboard_settings
+from tests.dashboard_frontend import frontend_dist_for_tests
 from storage import DeliveryState, RequestKey, RunStatus, Storage
 
 
@@ -25,7 +26,13 @@ def _dashboard_client(
         env=env, config_path=config_path, agents_dir=agents_dir,
     )
     db = db_path or (tmp_path / "db.sqlite3")
-    client = TestClient(create_app(db, dashboard_settings=dashboard))
+    client = TestClient(
+        create_app(
+            db,
+            dashboard_settings=dashboard,
+            frontend_dist=frontend_dist_for_tests(tmp_path),
+        )
+    )
     return client, env, db
 
 
@@ -237,8 +244,8 @@ def test_dashboard_overview_uses_readonly_connections(
     assert all(flag is True for flag in writable_calls)
 
 
-def test_html_route_still_works(tmp_path: Path, one_app_env, one_app_config):
+def test_spa_index_served_at_root(tmp_path: Path, one_app_env, one_app_config):
     client, _, _ = _dashboard_client(tmp_path, one_app_env, one_app_config)
     response = client.get("/", headers={"Host": "127.0.0.1"})
     assert response.status_code == 200
-    assert "Recent runs" in response.text
+    assert 'id="root"' in response.text

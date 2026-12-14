@@ -6,8 +6,7 @@ import sqlite3
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse
-from fastapi.templating import Jinja2Templates
+from fastapi.responses import JSONResponse
 
 from core.dashboard_activity import build_activity_feed, normalize_activity_query
 from core.dashboard_agents import (
@@ -21,7 +20,8 @@ from core.dashboard_tasks import (
     normalize_task_list_query,
 )
 from core.dashboard_usage import build_usage_report, normalize_usage_report_query
-from core.dashboard_view import build_dashboard_view, build_overview
+from core.dashboard_view import build_overview
+from integrations.dashboard_frontend import host_allowed, register_frontend_routes
 from settings import (
     DEFAULT_CONFIG_PATH,
     ROOT_DIR,
@@ -31,17 +31,7 @@ from settings import (
 )
 from storage import Storage
 
-TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
-ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
-
-
-def _forbidden() -> HTMLResponse:
-    return HTMLResponse("Forbidden", status_code=403)
-
-
-def _host_allowed(request: Request) -> bool:
-    host = request.headers.get("host", "").split(":")[0]
-    return host in ALLOWED_HOSTS
+DEFAULT_FRONTEND_DIST = ROOT_DIR / "frontend" / "dist"
 
 
 def create_app(
@@ -50,6 +40,7 @@ def create_app(
     dashboard_settings: DashboardSettings | None = None,
     config_path: Path | None = None,
     agents_dir: Path | None = None,
+    frontend_dist: Path | None = None,
 ) -> FastAPI:
     if database_path is None:
         db_path = ROOT_DIR / EnvSettings().database_path
@@ -62,19 +53,7 @@ def create_app(
         )
     storage = Storage(db_path)
     app = FastAPI()
-
-    def _load_runs() -> tuple[list, bool]:
-        runs: list = []
-        unavailable = False
-        if db_path.is_file():
-            try:
-                runs = build_dashboard_view(
-                    storage,
-                    workspace_id=dashboard_settings.workspace_id,
-                )
-            except sqlite3.Error:
-                unavailable = True
-        return runs, unavailable
+    dist = frontend_dist or DEFAULT_FRONTEND_DIST
 
     def _load_overview():
         if not db_path.is_file():
@@ -96,22 +75,9 @@ def create_app(
                 storage_available=False,
             )
 
-    @app.get("/", response_class=HTMLResponse)
-    async def index(request: Request) -> HTMLResponse:
-        if not _host_allowed(request):
-            return _forbidden()
-        runs, unavailable = _load_runs()
-        response = TEMPLATES.TemplateResponse(
-            request=request,
-            name="index.html",
-            context={"runs": runs, "unavailable": unavailable},
-        )
-        response.headers["Cache-Control"] = "no-store"
-        return response
-
     @app.get("/api/overview")
     async def overview(request: Request) -> JSONResponse:
-        if not _host_allowed(request):
+        if not host_allowed(request):
             return JSONResponse({"detail": "Forbidden"}, status_code=403)
         payload = _load_overview()
         response = JSONResponse(payload.model_dump(mode="json"))
@@ -157,7 +123,7 @@ def create_app(
 
     @app.get("/api/tasks")
     async def tasks(request: Request) -> JSONResponse:
-        if not _host_allowed(request):
+        if not host_allowed(request):
             return JSONResponse({"detail": "Forbidden"}, status_code=403)
         raw = request.query_params
         try:
@@ -237,7 +203,7 @@ def create_app(
 
     @app.get("/api/activity")
     async def activity(request: Request) -> JSONResponse:
-        if not _host_allowed(request):
+        if not host_allowed(request):
             return JSONResponse({"detail": "Forbidden"}, status_code=403)
         raw = request.query_params
         payload = _load_activity(
@@ -306,7 +272,7 @@ def create_app(
 
     @app.get("/api/usage")
     async def usage_report(request: Request) -> JSONResponse:
-        if not _host_allowed(request):
+        if not host_allowed(request):
             return JSONResponse({"detail": "Forbidden"}, status_code=403)
         raw = request.query_params
         payload = _load_usage(
@@ -323,7 +289,7 @@ def create_app(
 
     @app.get("/api/agents")
     async def agents_list(request: Request) -> JSONResponse:
-        if not _host_allowed(request):
+        if not host_allowed(request):
             return JSONResponse({"detail": "Forbidden"}, status_code=403)
         payload = _load_agents()
         response = JSONResponse(payload.model_dump(mode="json"))
@@ -375,7 +341,7 @@ def create_app(
 
     @app.get("/api/agents/{agent_id}")
     async def agent_detail(request: Request, agent_id: str) -> JSONResponse:
-        if not _host_allowed(request):
+        if not host_allowed(request):
             return JSONResponse({"detail": "Forbidden"}, status_code=403)
         if not agent_id.strip():
             return JSONResponse({"detail": "Not found"}, status_code=404)
@@ -399,7 +365,7 @@ def create_app(
 
     @app.get("/api/tasks/{task_id}")
     async def task_detail(request: Request, task_id: str) -> JSONResponse:
-        if not _host_allowed(request):
+        if not host_allowed(request):
             return JSONResponse({"detail": "Forbidden"}, status_code=403)
         if not task_id.strip():
             return JSONResponse({"detail": "Not found"}, status_code=404)
@@ -417,6 +383,7 @@ def create_app(
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    register_frontend_routes(app, dist)
     return app
 
 
