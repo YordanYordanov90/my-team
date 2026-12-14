@@ -32,6 +32,7 @@ export function parseTaskListParams(
       Number.isFinite(limitRaw) && limitRaw >= 1 && limitRaw <= 100
         ? limitRaw
         : DEFAULT_TASK_LIST_PARAMS.limit,
+    inspect: searchParams.get('inspect') ?? '',
   }
 }
 
@@ -50,6 +51,7 @@ export function taskListParamsToSearchParams(
   if (params.limit !== DEFAULT_TASK_LIST_PARAMS.limit) {
     next.set('limit', String(params.limit))
   }
+  if (params.inspect) next.set('inspect', params.inspect)
   return next
 }
 

@@ -15,7 +15,7 @@ export function useTaskListParams() {
   const setParams = useCallback(
     (patch: Partial<TaskListParams>) => {
       const next = { ...params, ...patch }
-      if (
+      const filterChanged =
         patch.q !== undefined ||
         patch.lead !== undefined ||
         patch.contributor !== undefined ||
@@ -23,7 +23,7 @@ export function useTaskListParams() {
         patch.status !== undefined ||
         patch.from !== undefined ||
         patch.to !== undefined
-      ) {
+      if (filterChanged) {
         next.offset = patch.offset ?? 0
       }
       setSearchParams(taskListParamsToSearchParams(next), { replace: true })

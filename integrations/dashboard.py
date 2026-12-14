@@ -9,7 +9,11 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 
-from core.dashboard_tasks import build_task_list, normalize_task_list_query
+from core.dashboard_tasks import (
+    build_task_detail,
+    build_task_list,
+    normalize_task_list_query,
+)
 from core.dashboard_view import build_dashboard_view, build_overview
 from settings import (
     DEFAULT_CONFIG_PATH,
@@ -169,6 +173,40 @@ def create_app(
         if payload is None:
             return JSONResponse({"detail": "Invalid query"}, status_code=400)
         response = JSONResponse(payload.model_dump(mode="json"))
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def _load_task_detail(task_id: str):
+        if not db_path.is_file():
+            return "missing"
+        try:
+            detail = build_task_detail(
+                storage,
+                dashboard_settings,
+                task_id,
+                storage_available=True,
+            )
+        except sqlite3.Error:
+            return "unavailable"
+        return detail
+
+    @app.get("/api/tasks/{task_id}")
+    async def task_detail(request: Request, task_id: str) -> JSONResponse:
+        if not _host_allowed(request):
+            return JSONResponse({"detail": "Forbidden"}, status_code=403)
+        if not task_id.strip():
+            return JSONResponse({"detail": "Not found"}, status_code=404)
+        result = _load_task_detail(task_id.strip())
+        if result == "missing":
+            return JSONResponse({"detail": "Not found"}, status_code=404)
+        if result == "unavailable":
+            return JSONResponse(
+                {"detail": "Storage unavailable"},
+                status_code=503,
+            )
+        if result is None:
+            return JSONResponse({"detail": "Not found"}, status_code=404)
+        response = JSONResponse(result.model_dump(mode="json"))
         response.headers["Cache-Control"] = "no-store"
         return response
 

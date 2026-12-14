@@ -71,3 +71,16 @@ class TaskListResponse(BaseModel):
     limit: int
     offset: int
     storage_available: bool
+
+
+class TaskRunDetail(OverviewRun):
+    duration_seconds: int | None = None
+
+
+class TaskDetailResponse(BaseModel):
+    workspace_id: str
+    snapshot_at: str
+    task_id: str
+    root_usage: UsageSummary | None = None
+    slack_permalink: str | None = None
+    runs: list[TaskRunDetail]

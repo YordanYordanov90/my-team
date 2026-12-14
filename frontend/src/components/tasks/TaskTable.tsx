@@ -8,9 +8,10 @@ interface TaskTableProps {
   items: TaskListItem[]
   listParams: TaskListParams
   emptyMessage: string
+  onInspect: (taskId: string) => void
 }
 
-export function TaskTable({ items, listParams, emptyMessage }: TaskTableProps) {
+export function TaskTable({ items, listParams, emptyMessage, onInspect }: TaskTableProps) {
   if (items.length === 0) {
     return (
       <p className="rounded-lg border border-border bg-panel px-4 py-8 text-center text-sm text-muted">
@@ -44,12 +45,14 @@ export function TaskTable({ items, listParams, emptyMessage }: TaskTableProps) {
           {items.map((task) => (
             <tr
               key={task.run_id}
-              className="border-b border-border/80 last:border-b-0 hover:bg-panel-muted/40"
+              className="cursor-pointer border-b border-border/80 last:border-b-0 hover:bg-panel-muted/40"
+              onClick={() => onInspect(task.run_id)}
             >
               <td className="px-4 py-3">
                 <Link
                   to={`/tasks/${task.run_id}${listSearch}`}
                   className="font-medium text-accent underline-offset-2 hover:underline"
+                  onClick={(event) => event.stopPropagation()}
                 >
                   {task.label}
                 </Link>

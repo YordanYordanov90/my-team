@@ -399,6 +399,20 @@ class Storage:
             ).fetchall()
         return [_row_to_run(r) for r in rows]
 
+    def list_all_runs_for_root(
+        self, *, workspace_id: str, root_run_id: str
+    ) -> list[RunRecord]:
+        with self.connect(readonly=True) as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM runs
+                WHERE workspace_id = ? AND root_run_id = ?
+                ORDER BY started_at, id
+                """,
+                (workspace_id, root_run_id),
+            ).fetchall()
+        return [_row_to_run(r) for r in rows]
+
     def list_recent_finished_roots(
         self, *, workspace_id: str, limit: int = 20
     ) -> list[RunRecord]:

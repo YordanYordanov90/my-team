@@ -24,6 +24,7 @@ export interface TaskListParams {
   to: string
   offset: number
   limit: number
+  inspect: string
 }
 
 export const DEFAULT_TASK_LIST_PARAMS: TaskListParams = {
@@ -36,4 +37,5 @@ export const DEFAULT_TASK_LIST_PARAMS: TaskListParams = {
   to: '',
   offset: 0,
   limit: 20,
+  inspect: '',
 }

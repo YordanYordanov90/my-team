@@ -1,23 +1,56 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { useMemo } from 'react'
 
 import { AppShell } from '../components/layout/AppShell'
+import { RefreshIndicator } from '../components/overview/RefreshIndicator'
+import { TaskDetailView } from '../components/tasks/TaskDetailView'
+import { useOverviewQuery } from '../hooks/useOverviewQuery'
+import { useTaskDetailQuery } from '../hooks/useTaskDetailQuery'
 import { parseTaskListParams, taskListParamsToSearchParams } from '../lib/taskListParams'
-import { useTasksQuery } from '../hooks/useTasksQuery'
+import { resolveRefreshVisualState } from '../lib/refreshState'
 
 export function TaskDetailPage() {
   const { taskId = '' } = useParams()
   const [searchParams] = useSearchParams()
   const listParams = parseTaskListParams(searchParams)
-  const tasksQuery = useTasksQuery(listParams)
-  const task =
-    tasksQuery.data?.items.find((item) => item.run_id === taskId) ?? null
+  const detailQuery = useTaskDetailQuery(taskId)
+  const overviewQuery = useOverviewQuery()
+  const rosterNames = useMemo(() => {
+    const map: Record<string, string> = {}
+    for (const agent of overviewQuery.data?.roster ?? []) {
+      map[agent.agent_id] = agent.name
+    }
+    return map
+  }, [overviewQuery.data?.roster])
 
   const backSearch = taskListParamsToSearchParams(listParams).toString()
   const backTo = backSearch ? `/tasks?${backSearch}` : '/tasks'
 
+  const visualState = resolveRefreshVisualState({
+    hasData: Boolean(detailQuery.data),
+    isLoading: detailQuery.isLoading,
+    isError: detailQuery.isError,
+    storageAvailable: true,
+    hasActivity: Boolean(detailQuery.data),
+  })
+
+  const notFound =
+    !detailQuery.isLoading &&
+    detailQuery.isError &&
+    detailQuery.error instanceof Error &&
+    detailQuery.error.message === 'not_found'
+
   return (
-    <AppShell title="Task" topBar={null}>
-      <div className="mx-auto max-w-3xl space-y-4">
+    <AppShell
+      title="Task"
+      topBar={
+        <RefreshIndicator
+          state={visualState}
+          lastSuccessfulAt={detailQuery.data?.snapshot_at}
+        />
+      }
+    >
+      <div className="mx-auto max-w-4xl space-y-4">
         <Link
           to={backTo}
           className="inline-flex text-sm text-accent underline-offset-2 hover:underline"
@@ -25,37 +58,22 @@ export function TaskDetailPage() {
           Back to task list
         </Link>
 
-        {!tasksQuery.data && tasksQuery.isLoading ? (
+        {detailQuery.isLoading && !detailQuery.data ? (
           <div
-            className="h-32 animate-pulse rounded-lg border border-border bg-panel"
+            className="h-48 animate-pulse rounded-lg border border-border bg-panel"
             aria-hidden
           />
         ) : null}
 
-        {task ? (
-          <section className="rounded-lg border border-border bg-panel p-4">
-            <h2 className="text-lg font-semibold">{task.label}</h2>
-            <p className="mt-2 text-sm text-muted">Run ID {task.run_id}</p>
-            <p className="mt-1 text-sm text-muted">
-              Status {task.status}
-              {task.delivery_state === 'failed' ? ' · delivery failed' : ''}
-            </p>
-            {task.participant_agent_ids.length > 0 ? (
-              <p className="mt-1 text-sm text-muted">
-                Participants {task.participant_agent_ids.join(', ')}
-              </p>
-            ) : null}
-            <p className="mt-4 text-sm text-muted">
-              Full handoff and delivery detail arrives in the next dashboard step. List filters
-              and pagination are preserved when you return.
-            </p>
+        {detailQuery.data ? (
+          <section className="rounded-lg border border-border bg-panel p-4 md:p-6">
+            <TaskDetailView detail={detailQuery.data} rosterNames={rosterNames} />
           </section>
         ) : null}
 
-        {!tasksQuery.isLoading && tasksQuery.data && !task ? (
+        {notFound ? (
           <p className="rounded-lg border border-border bg-panel px-4 py-6 text-sm text-muted">
-            This task is not on the current list page. Use the list filters or pagination, or
-            return to browse all tasks.
+            This task was not found in the configured workspace.
           </p>
         ) : null}
       </div>

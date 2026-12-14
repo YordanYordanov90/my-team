@@ -1,12 +1,14 @@
 import { useMemo } from 'react'
 
 import { TaskFilters } from '../components/tasks/TaskFilters'
+import { TaskInspector } from '../components/tasks/TaskInspector'
 import { TaskTable } from '../components/tasks/TaskTable'
 import { AppShell } from '../components/layout/AppShell'
 import { RefreshIndicator } from '../components/overview/RefreshIndicator'
 import { useOverviewQuery } from '../hooks/useOverviewQuery'
 import { useTaskListParams } from '../hooks/useTaskListParams'
 import { useTasksQuery } from '../hooks/useTasksQuery'
+import { listSearchFromParams } from '../lib/taskListParams'
 import { resolveRefreshVisualState } from '../lib/refreshState'
 
 export function TasksPage() {
@@ -15,6 +17,15 @@ export function TasksPage() {
   const tasksQuery = useTasksQuery(params)
   const data = tasksQuery.data
   const roster = overviewQuery.data?.roster ?? []
+  const rosterNames = useMemo(() => {
+    const map: Record<string, string> = {}
+    for (const agent of overviewQuery.data?.roster ?? []) {
+      map[agent.agent_id] = agent.name
+    }
+    return map
+  }, [overviewQuery.data?.roster])
+  const listSearch = listSearchFromParams(params)
+  const fullPageHref = (taskId: string) => `/tasks/${taskId}${listSearch}`
 
   const hasActivity = Boolean(data && data.total > 0)
 
@@ -72,6 +83,7 @@ export function TasksPage() {
           <TaskTable
             items={data?.items ?? []}
             listParams={params}
+            onInspect={(taskId) => setParams({ inspect: taskId })}
             emptyMessage={
               data?.storage_available
                 ? 'No tasks match these filters.'
@@ -106,6 +118,22 @@ export function TasksPage() {
             Next
           </button>
         </div>
+        {params.inspect ? (
+          <>
+            <button
+              type="button"
+              className="fixed inset-0 z-30 bg-surface/60"
+              aria-label="Close task inspector"
+              onClick={() => setParams({ inspect: '' })}
+            />
+            <TaskInspector
+              taskId={params.inspect}
+              rosterNames={rosterNames}
+              fullPageHref={fullPageHref(params.inspect)}
+              onClose={() => setParams({ inspect: '' })}
+            />
+          </>
+        ) : null}
       </div>
     </AppShell>
   )

@@ -6,10 +6,17 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
-from core.dashboard_schemas import TaskListItem, TaskListResponse
+from core.dashboard_safe import safe_slack_permalink, safe_usage_summary
+from core.dashboard_schemas import (
+    TaskDetailResponse,
+    TaskListItem,
+    TaskListResponse,
+    TaskRunDetail,
+    UsageSummary,
+)
 from core.dashboard_view import _run_to_overview
 from settings import DashboardSettings
-from storage import RootTaskFilters, RunStatus, Storage
+from storage import RootTaskFilters, RunRecord, RunStatus, Storage
 
 
 @dataclass(frozen=True)
@@ -188,3 +195,111 @@ def _local_date_bounds(
             return None, None
         started_max = (end_day + timedelta(days=1)).astimezone(UTC).isoformat()
     return started_min, started_max
+
+
+def build_task_detail(
+    storage: Storage | None,
+    dashboard: DashboardSettings,
+    task_id: str,
+    *,
+    storage_available: bool,
+) -> TaskDetailResponse | None:
+    snapshot_at = datetime.now(UTC).isoformat()
+    workspace_id = dashboard.workspace_id
+    if storage is None or not storage_available:
+        return None
+    root = storage.get_run(task_id)
+    if root is None or not root.is_root or root.workspace_id != workspace_id:
+        return None
+    records = storage.list_all_runs_for_root(
+        workspace_id=workspace_id,
+        root_run_id=task_id,
+    )
+    now = datetime.now(UTC)
+    details = [
+        _run_to_task_run_detail(dashboard, run, reference=now) for run in records
+    ]
+    details = flatten_task_runs_depth_first(details, root_id=task_id)
+    root_usage_raw = safe_usage_summary(root.usage_json)
+    root_usage = None
+    if root_usage_raw:
+        root_usage = UsageSummary(
+            requests=root_usage_raw.get("requests"),
+            total_tokens=root_usage_raw.get("total_tokens"),
+        )
+    return TaskDetailResponse(
+        workspace_id=workspace_id,
+        snapshot_at=snapshot_at,
+        task_id=task_id,
+        root_usage=root_usage,
+        slack_permalink=safe_slack_permalink(root.slack_permalink),
+        runs=details,
+    )
+
+
+def flatten_task_runs_depth_first(
+    runs: list[TaskRunDetail],
+    *,
+    root_id: str,
+) -> list[TaskRunDetail]:
+    """Accessible list order: pre-order tree walk using parent_run_id."""
+    by_parent: dict[str | None, list[TaskRunDetail]] = {}
+    for run in runs:
+        by_parent.setdefault(run.parent_run_id, []).append(run)
+    for siblings in by_parent.values():
+        siblings.sort(key=lambda item: (item.started_at, item.run_id))
+
+    ordered: list[TaskRunDetail] = []
+
+    def visit(parent_id: str | None) -> None:
+        for child in by_parent.get(parent_id, []):
+            ordered.append(child)
+            visit(child.run_id)
+
+    visit(None)
+    if not ordered:
+        root_only = next((run for run in runs if run.run_id == root_id), None)
+        if root_only is not None:
+            return [root_only]
+    return ordered
+
+
+def _run_to_task_run_detail(
+    dashboard: DashboardSettings,
+    run: RunRecord,
+    *,
+    reference: datetime,
+) -> TaskRunDetail:
+    overview = _run_to_overview(dashboard, run)
+    usage = overview.usage if run.is_root else None
+    return TaskRunDetail(
+        **{**overview.model_dump(), "usage": usage},
+        duration_seconds=_duration_seconds(run.started_at, run.ended_at, reference=reference),
+    )
+
+
+def _duration_seconds(
+    started_at: str,
+    ended_at: str | None,
+    *,
+    reference: datetime,
+) -> int | None:
+    try:
+        start = datetime.fromisoformat(started_at)
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=UTC)
+    except ValueError:
+        return None
+    if ended_at:
+        try:
+            end = datetime.fromisoformat(ended_at)
+            if end.tzinfo is None:
+                end = end.replace(tzinfo=UTC)
+        except ValueError:
+            return None
+    else:
+        end = reference
+    delta = (end - start).total_seconds()
+    if delta < 0:
+        return None
+    return int(delta)

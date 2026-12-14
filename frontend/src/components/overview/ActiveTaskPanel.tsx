@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom'
+
 import type { ActiveTask, OverviewRun } from '../../types/overview'
 
 import { RunMilestoneList } from './RunMilestoneList'
@@ -32,6 +34,12 @@ export function ActiveTaskPanel({ active, selectedAgentId }: ActiveTaskPanelProp
 
   return (
     <div className="space-y-4">
+      <Link
+        to={`/tasks/${active.root.run_id}`}
+        className="inline-flex text-xs text-accent underline-offset-2 hover:underline"
+      >
+        Open task detail
+      </Link>
       <RunMilestoneList
         title={title}
         runs={filtered.length > 0 ? filtered : ordered}
