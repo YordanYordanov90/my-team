@@ -9,6 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 
+from core.dashboard_tasks import build_task_list, normalize_task_list_query
 from core.dashboard_view import build_dashboard_view, build_overview
 from settings import (
     DEFAULT_CONFIG_PATH,
@@ -102,6 +103,71 @@ def create_app(
         if not _host_allowed(request):
             return JSONResponse({"detail": "Forbidden"}, status_code=403)
         payload = _load_overview()
+        response = JSONResponse(payload.model_dump(mode="json"))
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def _load_tasks(query_params):
+        normalized = normalize_task_list_query(
+            dashboard_settings,
+            limit=query_params.get("limit", 20),
+            offset=query_params.get("offset", 0),
+            search=query_params.get("q"),
+            lead=query_params.get("lead"),
+            contributor=query_params.get("contributor"),
+            source=query_params.get("source"),
+            status=query_params.get("status"),
+            date_from=query_params.get("from"),
+            date_to=query_params.get("to"),
+        )
+        if normalized is None:
+            return None
+        if not db_path.is_file():
+            return build_task_list(
+                None,
+                dashboard_settings,
+                normalized,
+                storage_available=True,
+            )
+        try:
+            return build_task_list(
+                storage,
+                dashboard_settings,
+                normalized,
+                storage_available=True,
+            )
+        except sqlite3.Error:
+            return build_task_list(
+                None,
+                dashboard_settings,
+                normalized,
+                storage_available=False,
+            )
+
+    @app.get("/api/tasks")
+    async def tasks(request: Request) -> JSONResponse:
+        if not _host_allowed(request):
+            return JSONResponse({"detail": "Forbidden"}, status_code=403)
+        raw = request.query_params
+        try:
+            limit = int(raw.get("limit", "20"))
+            offset = int(raw.get("offset", "0"))
+        except ValueError:
+            return JSONResponse({"detail": "Invalid pagination"}, status_code=400)
+        query_params = {
+            "limit": limit,
+            "offset": offset,
+            "q": raw.get("q"),
+            "lead": raw.get("lead"),
+            "contributor": raw.get("contributor"),
+            "source": raw.get("source"),
+            "status": raw.get("status"),
+            "from": raw.get("from"),
+            "to": raw.get("to"),
+        }
+        payload = _load_tasks(query_params)
+        if payload is None:
+            return JSONResponse({"detail": "Invalid query"}, status_code=400)
         response = JSONResponse(payload.model_dump(mode="json"))
         response.headers["Cache-Control"] = "no-store"
         return response

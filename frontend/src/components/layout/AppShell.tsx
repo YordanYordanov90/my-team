@@ -4,7 +4,7 @@ import { Sidebar } from './Sidebar'
 
 interface AppShellProps {
   title: string
-  topBar: ReactNode
+  topBar?: ReactNode
   children: ReactNode
 }
 

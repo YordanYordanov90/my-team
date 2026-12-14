@@ -1,0 +1,112 @@
+import { Link } from 'react-router-dom'
+
+import { listSearchFromParams } from '../../lib/taskListParams'
+import type { TaskListItem } from '../../types/tasks'
+import type { TaskListParams } from '../../types/tasks'
+
+interface TaskTableProps {
+  items: TaskListItem[]
+  listParams: TaskListParams
+  emptyMessage: string
+}
+
+export function TaskTable({ items, listParams, emptyMessage }: TaskTableProps) {
+  if (items.length === 0) {
+    return (
+      <p className="rounded-lg border border-border bg-panel px-4 py-8 text-center text-sm text-muted">
+        {emptyMessage}
+      </p>
+    )
+  }
+
+  const listSearch = listSearchFromParams(listParams)
+
+  return (
+    <div className="overflow-hidden rounded-lg border border-border bg-panel">
+      <table className="w-full min-w-[36rem] border-collapse text-left text-sm">
+        <thead className="border-b border-border bg-surface/50 text-xs uppercase tracking-wide text-muted">
+          <tr>
+            <th scope="col" className="px-4 py-3 font-medium">
+              Task
+            </th>
+            <th scope="col" className="px-4 py-3 font-medium">
+              Participants
+            </th>
+            <th scope="col" className="px-4 py-3 font-medium">
+              Status
+            </th>
+            <th scope="col" className="px-4 py-3 font-medium">
+              Started
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((task) => (
+            <tr
+              key={task.run_id}
+              className="border-b border-border/80 last:border-b-0 hover:bg-panel-muted/40"
+            >
+              <td className="px-4 py-3">
+                <Link
+                  to={`/tasks/${task.run_id}${listSearch}`}
+                  className="font-medium text-accent underline-offset-2 hover:underline"
+                >
+                  {task.label}
+                </Link>
+                <p className="mt-1 text-xs text-muted">
+                  {task.source === 'dm' ? 'DM' : 'Channel'}
+                </p>
+              </td>
+              <td className="px-4 py-3 text-xs text-muted">
+                {task.participant_agent_ids.join(', ')}
+              </td>
+              <td className={`px-4 py-3 text-xs font-medium ${statusClass(task)}`}>
+                {statusLabel(task)}
+              </td>
+              <td className="px-4 py-3 text-xs text-muted">
+                {formatWhen(task.started_at)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function statusLabel(task: TaskListItem): string {
+  if (task.delivery_state === 'failed') {
+    return `${task.status} · delivery failed`
+  }
+  return task.status
+}
+
+function statusClass(task: TaskListItem): string {
+  if (
+    task.delivery_state === 'failed' ||
+    task.status === 'failed' ||
+    task.status === 'interrupted'
+  ) {
+    return 'text-danger'
+  }
+  if (task.status === 'running') {
+    return 'text-accent'
+  }
+  if (task.status === 'completed') {
+    return 'text-success'
+  }
+  return 'text-muted'
+}
+
+function formatWhen(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) {
+    return iso
+  }
+  return date.toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}

@@ -37,7 +37,7 @@ npm install
 npm run dev
 ```
 
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173). The overview polls `/api/overview` every five seconds while the tab is visible.
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Overview and Tasks poll `/api/overview` and `/api/tasks` every five seconds while the tab is visible. Task list filters and pagination live in the URL so they survive opening a task and returning.
 
 ## Errors vs delivery
 

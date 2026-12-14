@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
 import { OverviewPage } from './pages/OverviewPage'
+import { TaskDetailPage } from './pages/TaskDetailPage'
+import { TasksPage } from './pages/TasksPage'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -18,6 +20,8 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<OverviewPage />} />
+          <Route path="/tasks" element={<TasksPage />} />
+          <Route path="/tasks/:taskId" element={<TaskDetailPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>

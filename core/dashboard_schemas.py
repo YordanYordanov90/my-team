@@ -57,3 +57,17 @@ class OverviewResponse(BaseModel):
     recent: list[OverviewRun]
     today: TodayTotals
     storage_available: bool
+
+
+class TaskListItem(OverviewRun):
+    participant_agent_ids: list[str] = Field(default_factory=list)
+
+
+class TaskListResponse(BaseModel):
+    workspace_id: str
+    snapshot_at: str
+    items: list[TaskListItem]
+    total: int
+    limit: int
+    offset: int
+    storage_available: bool

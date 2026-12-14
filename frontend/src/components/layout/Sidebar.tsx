@@ -1,4 +1,10 @@
-import { LayoutDashboard, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
+import {
+  LayoutDashboard,
+  ListTodo,
+  PanelLeftClose,
+  PanelLeftOpen,
+} from 'lucide-react'
+import { NavLink } from 'react-router-dom'
 
 import type { ReactNode } from 'react'
 
@@ -29,10 +35,17 @@ export function Sidebar({ collapsed, onToggleCollapsed }: SidebarProps) {
       </div>
       <nav className="flex flex-1 flex-col gap-1 p-2">
         <NavItem
-          active
           collapsed={collapsed}
+          to="/"
+          end
           icon={<LayoutDashboard className="size-4" aria-hidden />}
           label="Overview"
+        />
+        <NavItem
+          collapsed={collapsed}
+          to="/tasks"
+          icon={<ListTodo className="size-4" aria-hidden />}
+          label="Tasks"
         />
       </nav>
       <div className="border-t border-border p-2">
@@ -52,27 +65,30 @@ export function Sidebar({ collapsed, onToggleCollapsed }: SidebarProps) {
 }
 
 function NavItem({
-  active,
   collapsed,
+  to,
+  end,
   icon,
   label,
 }: {
-  active?: boolean
   collapsed: boolean
+  to: string
+  end?: boolean
   icon: ReactNode
   label: string
 }) {
   return (
-    <span
-      className={`flex items-center gap-2 rounded-md px-2 py-2 text-sm ${
-        active
-          ? 'bg-accent text-accent-foreground'
-          : 'text-muted'
-      }`}
-      aria-current={active ? 'page' : undefined}
+    <NavLink
+      to={to}
+      end={end}
+      className={({ isActive }) =>
+        `flex items-center gap-2 rounded-md px-2 py-2 text-sm ${
+          isActive ? 'bg-accent text-accent-foreground' : 'text-muted hover:text-foreground'
+        }`
+      }
     >
       {icon}
       <span className={collapsed ? 'sr-only' : ''}>{label}</span>
-    </span>
+    </NavLink>
   )
 }

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 SCHEMA_VERSION = 1
 
@@ -75,6 +75,19 @@ class HistoryMessage:
     role: str
     content: str
     message_ts: str | None = None
+
+
+@dataclass(frozen=True)
+class RootTaskFilters:
+    workspace_id: str
+    lead_agent_id: str | None = None
+    contributor_agent_id: str | None = None
+    source_kind: Literal["dm", "channel"] | None = None
+    status: RunStatus | None = None
+    started_at_min: str | None = None
+    started_at_max: str | None = None
+    search: str | None = None
+    search_agent_ids: tuple[str, ...] = ()
 
 
 class Storage:
@@ -573,6 +586,115 @@ class Storage:
             for row in reversed(rows)
         ]
         return _trim_history(messages, char_limit)
+
+    def _filtered_root_runs_where(self, filters: RootTaskFilters) -> tuple[str, list[Any]]:
+        clauses = ["r.workspace_id = ?", "r.is_root = 1"]
+        params: list[Any] = [filters.workspace_id]
+        if filters.lead_agent_id is not None:
+            clauses.append("r.agent_id = ?")
+            params.append(filters.lead_agent_id)
+        if filters.source_kind == "dm":
+            clauses.append("r.channel_id IS NULL")
+        elif filters.source_kind == "channel":
+            clauses.append("r.channel_id IS NOT NULL")
+        if filters.status is not None:
+            clauses.append("r.status = ?")
+            params.append(filters.status.value)
+        if filters.started_at_min is not None:
+            clauses.append("r.started_at >= ?")
+            params.append(filters.started_at_min)
+        if filters.started_at_max is not None:
+            clauses.append("r.started_at < ?")
+            params.append(filters.started_at_max)
+        if filters.contributor_agent_id is not None:
+            clauses.append(
+                """
+                (
+                    r.agent_id = ? OR EXISTS (
+                        SELECT 1 FROM runs c
+                        WHERE c.workspace_id = r.workspace_id
+                          AND c.root_run_id = r.id
+                          AND c.agent_id = ?
+                    )
+                )
+                """
+            )
+            params.extend(
+                [filters.contributor_agent_id, filters.contributor_agent_id]
+            )
+        if filters.search:
+            term = filters.search.strip().lower().removeprefix("#")
+            like = f"%{term}%"
+            short_prefix = f"{term}%"
+            search_parts = [
+                "LOWER(r.id) LIKE ?",
+                "LOWER(REPLACE(r.id, '-', '')) LIKE ?",
+                "LOWER(SUBSTR(REPLACE(r.id, '-', ''), 1, 6)) LIKE ?",
+                "LOWER(r.agent_id) LIKE ?",
+                "(? = 'dm' AND r.channel_id IS NULL)",
+                "(? = 'channel' AND r.channel_id IS NOT NULL)",
+            ]
+            search_params: list[Any] = [like, like, short_prefix, like, term, term]
+            if filters.search_agent_ids:
+                placeholders = ", ".join("?" for _ in filters.search_agent_ids)
+                search_parts.append(f"r.agent_id IN ({placeholders})")
+                search_params.extend(filters.search_agent_ids)
+            clauses.append(f"({' OR '.join(search_parts)})")
+            params.extend(search_params)
+        return " AND ".join(clauses), params
+
+    def count_filtered_root_runs(self, filters: RootTaskFilters) -> int:
+        where_sql, params = self._filtered_root_runs_where(filters)
+        with self.connect(readonly=True) as conn:
+            row = conn.execute(
+                f"SELECT COUNT(*) FROM runs r WHERE {where_sql}",
+                params,
+            ).fetchone()
+        return int(row[0])
+
+    def list_filtered_root_runs(
+        self,
+        filters: RootTaskFilters,
+        *,
+        limit: int,
+        offset: int,
+    ) -> list[RunRecord]:
+        where_sql, params = self._filtered_root_runs_where(filters)
+        with self.connect(readonly=True) as conn:
+            rows = conn.execute(
+                f"""
+                SELECT r.* FROM runs r
+                WHERE {where_sql}
+                ORDER BY r.started_at DESC, r.id DESC
+                LIMIT ? OFFSET ?
+                """,
+                [*params, limit, offset],
+            ).fetchall()
+        return [_row_to_run(r) for r in rows]
+
+    def participant_agent_ids_for_roots(
+        self,
+        *,
+        workspace_id: str,
+        root_run_ids: list[str],
+    ) -> dict[str, list[str]]:
+        if not root_run_ids:
+            return {}
+        placeholders = ", ".join("?" for _ in root_run_ids)
+        with self.connect(readonly=True) as conn:
+            rows = conn.execute(
+                f"""
+                SELECT root_run_id, agent_id FROM runs
+                WHERE workspace_id = ? AND root_run_id IN ({placeholders})
+                """,
+                [workspace_id, *root_run_ids],
+            ).fetchall()
+        by_root: dict[str, set[str]] = {rid: set() for rid in root_run_ids}
+        for row in rows:
+            root_id = row["root_run_id"]
+            if root_id in by_root:
+                by_root[root_id].add(row["agent_id"])
+        return {root_id: sorted(ids) for root_id, ids in by_root.items()}
 
     def list_recent_root_runs(
         self, limit: int = 20, *, workspace_id: str | None = None
