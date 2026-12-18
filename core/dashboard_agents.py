@@ -151,6 +151,7 @@ def build_agent_detail(
         contributions = _roots_to_items(dashboard, contrib_roots, participants)
 
     return AgentDetailResponse(
+        storage_available=storage_available,
         **summary.model_dump(),
         tasks_led=tasks_led,
         tasks_led_limit=query.led_limit,

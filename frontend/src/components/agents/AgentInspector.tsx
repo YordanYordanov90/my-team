@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { Sheet, SheetContent, SheetTitle } from '../ui/sheet'
 import { useNavigate } from 'react-router-dom'
 
 import { useAgentDetailQuery } from '../../hooks/useAgentDetailQuery'
@@ -28,22 +28,12 @@ export function AgentInspector({
   const navigate = useNavigate()
   const query = useAgentDetailQuery(agentId, DEFAULT_PARAMS)
 
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
 
   return (
-    <aside
-      className="fixed inset-y-0 right-0 z-40 flex w-full max-w-md flex-col border-l border-border bg-panel shadow-xl md:max-w-lg"
-      role="dialog"
-      aria-label="Agent inspector"
+    <Sheet open onOpenChange={(open) => { if (!open) onClose() }}
     >
+      <SheetContent aria-describedby={undefined} showCloseButton={false} className="w-full max-w-md gap-0 border-border bg-panel/95 p-0 text-foreground backdrop-blur-xl sm:max-w-lg">
+        <SheetTitle className="sr-only">Agent inspector</SheetTitle>
       <div className="flex-1 overflow-auto p-4 md:p-6">
         {query.isLoading ? (
           <div
@@ -65,6 +55,7 @@ export function AgentInspector({
           />
         ) : null}
       </div>
-    </aside>
+      </SheetContent>
+    </Sheet>
   )
 }

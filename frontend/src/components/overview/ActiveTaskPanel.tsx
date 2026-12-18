@@ -1,93 +1,71 @@
+import { Activity, ArrowUpRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
+import { filterActivity, sortActivityItems } from '../../lib/activitySequence'
+import { agentName } from '../../lib/agentDisplay'
 import type { ActivityItem } from '../../types/activity'
-import type { ActiveTask, OverviewRun } from '../../types/overview'
-import { filterActivity } from '../../lib/activitySequence'
-
+import type { ActiveTask } from '../../types/overview'
 import { ActivityFeed } from '../activity/ActivityFeed'
+import { HandoffTree } from '../tasks/HandoffTree'
 
 interface ActiveTaskPanelProps {
-  active: ActiveTask | null | undefined
+  active: ActiveTask
+  rosterNames: Record<string, string>
   activity: ActivityItem[]
   selectedAgentId: string | null
+  onSelect: (agentId: string) => void
 }
 
 export function ActiveTaskPanel({
   active,
+  rosterNames,
   activity,
   selectedAgentId,
+  onSelect,
 }: ActiveTaskPanelProps) {
-  if (!active) {
-    return (
-      <ActivityFeed
-        title="Active task"
-        items={[]}
-        emptyMessage="No task is running. Team activity appears when work is in progress."
-        showTaskLinks={false}
-      />
-    )
-  }
-
-  const taskActivity = filterActivity(activity, {
-    taskId: active.root.run_id,
-    agentId: selectedAgentId,
-  })
-
-  const title =
-    selectedAgentId == null
-      ? 'Active task activity'
-      : 'Active task · selected agent'
+  const events = filterActivity(activity, { taskId: active.root.run_id })
+  const latest = sortActivityItems(events).at(-1)
+  const steps = filterActivity(events, { agentId: selectedAgentId })
 
   return (
-    <div className="space-y-4">
-      <Link
-        to={`/tasks/${active.root.run_id}`}
-        className="inline-flex text-xs text-accent underline-offset-2 hover:underline"
-      >
-        Open task detail
-      </Link>
+    <>
+      <section className="flow-panel flex flex-col gap-5 rounded-lg border bg-panel p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="mb-1 text-xs tracking-widest text-muted uppercase">Active task</h2>
+            <Link
+              to={`/tasks/${active.root.run_id}`}
+              className="inline-flex max-w-full items-center gap-1 text-[15px] font-semibold tracking-tight hover:text-accent sm:text-lg"
+            >
+              <span>{active.root.label}</span>
+              <ArrowUpRight className="size-4 shrink-0" aria-hidden />
+            </Link>
+          </div>
+          <span className="rounded-full bg-accent/10 px-3 py-1 text-xs text-accent capitalize">
+            {active.root.status}
+          </span>
+        </div>
+        <HandoffTree
+          runs={[active.root, ...active.descendants]}
+          rosterNames={rosterNames}
+          selection={{ agentId: selectedAgentId, onSelect }}
+        />
+        {latest && (
+          <p className="flex items-center gap-2 text-xs text-muted">
+            <Activity className="size-4 shrink-0 text-accent" aria-hidden />
+            {agentName(rosterNames, latest.agent_id)} · {latest.title}
+          </p>
+        )}
+      </section>
       <ActivityFeed
-        title={title}
-        items={taskActivity}
-        emptyMessage="Selected agent has no recorded steps on this task yet."
+        key={selectedAgentId}
+        title={selectedAgentId ? `${agentName(rosterNames, selectedAgentId)} · Task steps` : 'Active task activity'}
+        items={steps}
+        emptyMessage={selectedAgentId ? 'No recorded steps for this agent on this task.' : 'No recorded steps yet.'}
         showTaskLinks={false}
-        milestonesOnlyNote={taskActivity.some((item) => item.milestones_only)}
+        newestFirst
+        milestonesOnlyNote={steps.some(item => item.milestones_only)}
       />
-      <HandoffSummary root={active.root} descendants={active.descendants} />
-    </div>
-  )
-}
-
-function HandoffSummary({
-  root,
-  descendants,
-}: {
-  root: OverviewRun
-  descendants: OverviewRun[]
-}) {
-  const chain = [root, ...descendants]
-  if (chain.length <= 1) {
-    return null
-  }
-
-  return (
-    <section
-      className="rounded-lg border border-dashed border-border bg-panel/60 p-4"
-      aria-label="Handoffs"
-    >
-      <h2 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Handoffs</h2>
-      <ol className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
-        {chain.map((run, index) => (
-          <li key={run.run_id} className="flex items-center gap-2 text-sm">
-            <span className="rounded-md border border-border px-2 py-1">{run.agent_id}</span>
-            {index < chain.length - 1 ? (
-              <span className="text-muted" aria-hidden>
-                →
-              </span>
-            ) : null}
-          </li>
-        ))}
-      </ol>
-    </section>
+    </>
   )
 }

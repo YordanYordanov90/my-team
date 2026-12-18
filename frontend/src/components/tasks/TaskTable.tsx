@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
 import { Link } from 'react-router-dom'
 
 import { listSearchFromParams } from '../../lib/taskListParams'
@@ -24,31 +25,31 @@ export function TaskTable({ items, listParams, emptyMessage, onInspect }: TaskTa
 
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-panel">
-      <table className="w-full min-w-[36rem] border-collapse text-left text-sm">
-        <thead className="border-b border-border bg-surface/50 text-xs uppercase tracking-wide text-muted">
-          <tr>
-            <th scope="col" className="px-4 py-3 font-medium">
+      <Table className="w-full min-w-[36rem] border-collapse text-left text-sm">
+        <TableHeader className="border-b border-border bg-surface/50 text-xs uppercase tracking-wide text-muted">
+          <TableRow>
+            <TableHead scope="col" className="px-4 py-3 font-medium">
               Task
-            </th>
-            <th scope="col" className="px-4 py-3 font-medium">
+            </TableHead>
+            <TableHead scope="col" className="px-4 py-3 font-medium">
               Participants
-            </th>
-            <th scope="col" className="px-4 py-3 font-medium">
+            </TableHead>
+            <TableHead scope="col" className="px-4 py-3 font-medium">
               Status
-            </th>
-            <th scope="col" className="px-4 py-3 font-medium">
+            </TableHead>
+            <TableHead scope="col" className="px-4 py-3 font-medium">
               Started
-            </th>
-          </tr>
-        </thead>
-        <tbody>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {items.map((task) => (
-            <tr
+            <TableRow
               key={task.run_id}
               className="cursor-pointer border-b border-border/80 last:border-b-0 hover:bg-panel-muted/40"
               onClick={() => onInspect(task.run_id)}
             >
-              <td className="px-4 py-3">
+              <TableCell className="px-4 py-3">
                 <Link
                   to={`/tasks/${task.run_id}${listSearch}`}
                   className="font-medium text-accent underline-offset-2 hover:underline"
@@ -59,20 +60,20 @@ export function TaskTable({ items, listParams, emptyMessage, onInspect }: TaskTa
                 <p className="mt-1 text-xs text-muted">
                   {task.source === 'dm' ? 'DM' : 'Channel'}
                 </p>
-              </td>
-              <td className="px-4 py-3 text-xs text-muted">
+              </TableCell>
+              <TableCell className="px-4 py-3 text-xs text-muted">
                 {task.participant_agent_ids.join(', ')}
-              </td>
-              <td className={`px-4 py-3 text-xs font-medium ${statusClass(task)}`}>
+              </TableCell>
+              <TableCell className={`px-4 py-3 text-xs font-medium ${statusClass(task)}`}>
                 {statusLabel(task)}
-              </td>
-              <td className="px-4 py-3 text-xs text-muted">
+              </TableCell>
+              <TableCell className="px-4 py-3 text-xs text-muted">
                 {formatWhen(task.started_at)}
-              </td>
-            </tr>
+              </TableCell>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </div>
   )
 }

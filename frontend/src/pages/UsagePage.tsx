@@ -37,7 +37,7 @@ export function UsagePage() {
       }
     >
       <div className="mx-auto flex max-w-6xl flex-col gap-6">
-        {!data?.storage_available ? (
+        {!query.isLoading && !data?.storage_available ? (
           <p className="rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
             Run history is unavailable. Period filters stay in place until the database can be read
             again.
@@ -53,8 +53,11 @@ export function UsagePage() {
           />
         ) : null}
 
-        {data ? (
+        {data?.storage_available ? (
           <>
+            <p className="text-xs text-muted">
+              {data.date_from} – {data.date_to} · {data.timezone}
+            </p>
             <UsageSummary report={data} />
             <UsageDailyChart buckets={data.daily} />
             <section>

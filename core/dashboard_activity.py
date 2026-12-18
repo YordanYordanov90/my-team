@@ -106,7 +106,9 @@ def build_activity_feed(
     items = _apply_filters(items, query)
     items = sorted(items, key=_sort_key)
     total = len(items)
-    page = items[query.offset : query.offset + query.limit]
+    # Page from the newest end while retaining timeline order within each page.
+    end = max(0, total - query.offset)
+    page = items[max(0, end - query.limit) : end]
     return ActivityFeedResponse(
         workspace_id=workspace_id,
         snapshot_at=snapshot_at,
@@ -160,17 +162,16 @@ def build_overview_activity(
     workspace_id: str,
     limit: int = 40,
 ) -> list[ActivityItem]:
-    query = ActivityQuery(limit=500, offset=0, root_scan_limit=25)
+    if limit <= 0:
+        return []
+    query = ActivityQuery(limit=limit, root_scan_limit=25)
     feed = build_activity_feed(
         storage,
         dashboard,
         query,
         storage_available=True,
     )
-    items = sorted(feed.items, key=_sort_key)
-    if limit <= 0:
-        return []
-    return items[-limit:]
+    return feed.items
 
 
 def _root_ids_for_scan(

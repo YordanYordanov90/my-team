@@ -1,3 +1,5 @@
+import { Pagination, PaginationContent, PaginationItem } from '../components/ui/pagination'
+import { Button } from '../components/ui/button'
 import { useMemo } from 'react'
 
 import { TaskFilters } from '../components/tasks/TaskFilters'
@@ -92,40 +94,24 @@ export function TasksPage() {
           />
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <button
-            type="button"
-            className="rounded-md border border-border bg-panel px-3 py-2 text-sm text-foreground disabled:opacity-40"
-            disabled={!canPrev}
-            onClick={() =>
-              setParams({
-                offset: Math.max(0, params.offset - params.limit),
-              })
-            }
-          >
-            Previous
-          </button>
-          <button
-            type="button"
-            className="rounded-md border border-border bg-panel px-3 py-2 text-sm text-foreground disabled:opacity-40"
-            disabled={!canNext}
-            onClick={() =>
-              setParams({
-                offset: params.offset + params.limit,
-              })
-            }
-          >
-            Next
-          </button>
-        </div>
+        <Pagination aria-label="Task pages" className="justify-between">
+          <PaginationContent className="w-full justify-between">
+            <PaginationItem>
+              <Button variant="outline" type="button" disabled={!canPrev}
+                onClick={() => setParams({ offset: Math.max(0, params.offset - params.limit) })}>
+                Previous
+              </Button>
+            </PaginationItem>
+            <PaginationItem>
+              <Button variant="outline" type="button" disabled={!canNext}
+                onClick={() => setParams({ offset: params.offset + params.limit })}>
+                Next
+              </Button>
+            </PaginationItem>
+          </PaginationContent>
+        </Pagination>
         {params.inspect ? (
           <>
-            <button
-              type="button"
-              className="fixed inset-0 z-30 bg-surface/60"
-              aria-label="Close task inspector"
-              onClick={() => setParams({ inspect: '' })}
-            />
             <TaskInspector
               taskId={params.inspect}
               rosterNames={rosterNames}

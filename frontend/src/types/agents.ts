@@ -31,6 +31,7 @@ export interface AgentListResponse {
 }
 
 export interface AgentDetailResponse extends AgentProfileSummary {
+  storage_available: boolean
   workspace_id: string
   snapshot_at: string
   tasks_led: TaskListItem[]

@@ -38,7 +38,7 @@ export function AgentDetailPage() {
     hasData: Boolean(data),
     isLoading: detailQuery.isLoading,
     isError: detailQuery.isError,
-    storageAvailable: data ? true : agentsQuery.data?.storage_available ?? true,
+    storageAvailable: data?.storage_available ?? true,
     hasActivity: Boolean(data),
   })
 

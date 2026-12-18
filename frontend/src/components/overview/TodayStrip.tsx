@@ -1,3 +1,4 @@
+import { CircleAlert, CircleCheck, Workflow, Zap, type LucideIcon } from 'lucide-react'
 import type { TodayTotals } from '../../types/overview'
 
 interface TodayStripProps {
@@ -7,7 +8,7 @@ interface TodayStripProps {
 export function TodayStrip({ today }: TodayStripProps) {
   if (!today) {
     return (
-      <div className="grid gap-3 rounded-lg border border-border bg-panel p-4 md:grid-cols-4">
+      <div className="metrics">
         {Array.from({ length: 4 }).map((_, index) => (
           <div key={index} className="h-10 animate-pulse rounded bg-panel-muted" />
         ))}
@@ -19,14 +20,12 @@ export function TodayStrip({ today }: TodayStripProps) {
     today.total_tokens == null ? '—' : today.total_tokens.toLocaleString()
 
   return (
-    <section
-      className="grid gap-3 rounded-lg border border-border bg-panel p-4 sm:grid-cols-2 lg:grid-cols-4"
-      aria-label="Today"
-    >
-      <Metric label="Started" value={today.roots_started} />
-      <Metric label="Finished" value={today.roots_finished} />
-      <Metric label="Failed / interrupted" value={today.roots_failed_or_interrupted} />
+    <section className="metrics" aria-label="Today">
+      <Metric icon={Workflow} label="Started" value={today.roots_started} />
+      <Metric icon={CircleCheck} label="Finished" value={today.roots_finished} />
+      <Metric icon={CircleAlert} label="Failed / interrupted" value={today.roots_failed_or_interrupted} />
       <Metric
+        icon={Zap}
         label="Tokens"
         value={tokenLabel}
         hint={
@@ -38,19 +37,26 @@ export function TodayStrip({ today }: TodayStripProps) {
 }
 
 function Metric({
+  icon: Icon,
   label,
   value,
   hint,
 }: {
+  icon: LucideIcon
   label: string
   value: string | number
   hint?: string
 }) {
   return (
-    <div>
-      <div className="text-xs uppercase tracking-wide text-muted">{label}</div>
-      <div className="text-lg font-semibold tabular-nums">{value}</div>
-      {hint ? <div className="text-xs text-muted">{hint}</div> : null}
+    <div className="metric glass">
+      <div className="flex items-center gap-2 text-[13px] text-muted">
+        <Icon size={16} aria-hidden className="shrink-0 text-accent" />
+        {label}
+      </div>
+      <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-2">
+        <strong className="font-mono text-[1.7rem] font-medium tracking-tight">{value}</strong>
+        <span className="text-[11px] text-muted">{hint ?? 'Today'}</span>
+      </div>
     </div>
   )
 }

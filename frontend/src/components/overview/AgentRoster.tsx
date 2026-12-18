@@ -1,8 +1,10 @@
+import { Progress } from '../ui/progress'
 import { avatarForAgent, initialsForName } from '../../lib/avatars'
-import type { RosterAgent } from '../../types/overview'
+import type { OverviewRun, RosterAgent } from '../../types/overview'
 import type { AgentActivity } from '../../lib/agentActivity'
 
 interface AgentRosterProps {
+  recent?: OverviewRun[]
   agents: Array<RosterAgent & { activity: AgentActivity; configured?: boolean }>
   selectedAgentId: string | null
   onSelect: (agentId: string) => void
@@ -17,30 +19,27 @@ const ACTIVITY_LABEL: Record<AgentActivity, string> = {
 
 export function AgentRoster({
   agents,
+  recent = [],
   selectedAgentId,
   onSelect,
   snapshotCurrent,
 }: AgentRosterProps) {
   return (
-    <section aria-label="Agents" className="rounded-lg border border-border bg-panel p-4">
-      <h2 className="mb-3 text-sm font-medium text-muted">Team</h2>
-      <ul className="grid gap-2 sm:grid-cols-3">
+    <section aria-label="Agents" className="agent-roster">
+      <h2 className="sr-only">Team</h2>
+      <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-2">
         {agents.map((agent) => {
+          const led = recent.filter(task => task.agent_id === agent.agent_id).length
           const selected = selectedAgentId === agent.agent_id
           const avatar = avatarForAgent(agent.agent_id)
-          const idleLabel =
-            agent.activity === 'idle' && snapshotCurrent ? 'Idle' : ACTIVITY_LABEL[agent.activity]
+          const label = snapshotCurrent ? ACTIVITY_LABEL[agent.activity] : 'Status unknown'
 
           return (
             <li key={agent.agent_id}>
               <button
                 type="button"
                 onClick={() => onSelect(agent.agent_id)}
-                className={`flex w-full items-center gap-3 rounded-md border px-3 py-3 text-left transition-colors ${
-                  selected
-                    ? 'border-accent bg-panel-muted ring-1 ring-accent/50'
-                    : 'border-border hover:border-accent/40 hover:bg-panel-muted/60'
-                }`}
+                className="glass flex w-full items-center gap-3 p-4 text-left"
                 aria-pressed={selected}
               >
                 <span className="relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-panel-muted text-xs font-semibold">
@@ -51,7 +50,7 @@ export function AgentRoster({
                   )}
                   <span
                     className={`absolute bottom-0 right-0 size-2.5 rounded-full border border-panel ${
-                      agent.activity === 'idle' ? 'bg-border' : 'bg-success'
+                      !snapshotCurrent || agent.activity === 'idle' ? 'bg-border' : 'bg-success'
                     }`}
                     aria-hidden
                   />
@@ -59,11 +58,17 @@ export function AgentRoster({
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{agent.name}</span>
                   <span className="block text-xs text-muted">
-                    {idleLabel}
+                    {label}
                     {!agent.enabled ? ' · disabled' : ''}
                     {agent.configured === false ? ' · former' : ''}
                   </span>
                 </span>
+                {recent.length > 0 && (
+                  <span className="agent-share ml-auto text-right text-[11px] text-muted">
+                    Led {led} of {recent.length} recent {recent.length === 1 ? 'task' : 'tasks'}
+                    <Progress className="mt-2 h-1 bg-white/10" value={100 * led / recent.length} aria-label={`Share of recent tasks led by ${agent.name}`} />
+                  </span>
+                )}
               </button>
             </li>
           )

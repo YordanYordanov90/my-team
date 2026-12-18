@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 from core.dashboard_activity import merge_task_activity
+from core.dashboard_dates import local_midnight, local_zone
 from core.dashboard_safe import safe_slack_permalink, safe_usage_summary
 from core.dashboard_schemas import (
     TaskDetailResponse,
@@ -164,38 +165,16 @@ def _local_date_bounds(
     date_to: str | None,
 ) -> tuple[str | None, str | None]:
     """Inclusive local calendar days as UTC ISO bounds [min, max exclusive)."""
-    from datetime import timedelta
-    from zoneinfo import ZoneInfo
-
-    if date_from is None and date_to is None:
+    zone = local_zone()
+    try:
+        start = date.fromisoformat(date_from) if date_from is not None else None
+        end = date.fromisoformat(date_to) + timedelta(days=1) if date_to is not None else None
+        return (
+            local_midnight(start, zone) if start else None,
+            local_midnight(end, zone) if end else None,
+        )
+    except (ValueError, OverflowError):
         return None, None
-
-    local_tz = datetime.now().astimezone().tzinfo
-    tz = local_tz if isinstance(local_tz, ZoneInfo) else ZoneInfo("UTC")
-
-    def parse_day(value: str) -> datetime | None:
-        try:
-            parts = value.strip().split("-")
-            if len(parts) != 3:
-                return None
-            year, month, day = (int(p) for p in parts)
-            return datetime(year, month, day, tzinfo=tz)
-        except (ValueError, TypeError):
-            return None
-
-    started_min: str | None = None
-    started_max: str | None = None
-    if date_from is not None:
-        start = parse_day(date_from)
-        if start is None:
-            return None, None
-        started_min = start.astimezone(UTC).isoformat()
-    if date_to is not None:
-        end_day = parse_day(date_to)
-        if end_day is None:
-            return None, None
-        started_max = (end_day + timedelta(days=1)).astimezone(UTC).isoformat()
-    return started_min, started_max
 
 
 def build_task_detail(

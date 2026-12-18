@@ -3,17 +3,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import UTC, date, datetime, timedelta
 
+from core.dashboard_dates import local_midnight, local_zone, period_bounds
 from core.dashboard_schemas import (
     AgentParticipation,
     OutcomeVolume,
     UsageDailyBucket,
     UsageReportResponse,
 )
-from core.dashboard_tasks import _local_date_bounds
-from core.dashboard_view import _local_day_bounds
 from settings import DashboardSettings
 from storage import RunStatus, Storage
 
@@ -29,16 +27,18 @@ def normalize_usage_report_query(
     date_to: str | None,
 ) -> UsageReportQuery | None:
     if date_from is None and date_to is None:
-        _, period_start, _ = _local_day_bounds()
-        local_day = _local_day_label(period_start)
+        local_day = datetime.now(local_zone()).date().isoformat()
         return UsageReportQuery(date_from=local_day, date_to=local_day)
     if date_from is None:
         date_from = date_to
     if date_to is None:
         date_to = date_from
-    if not _valid_day(date_from) or not _valid_day(date_to):
+    try:
+        date_from = date.fromisoformat(date_from).isoformat()
+        date_to = date.fromisoformat(date_to).isoformat()
+    except ValueError:
         return None
-    if date_from > date_to:
+    if date_from > date_to or date_to == date.max.isoformat():
         return None
     return UsageReportQuery(date_from=date_from, date_to=date_to)
 
@@ -52,7 +52,9 @@ def build_usage_report(
 ) -> UsageReportResponse:
     snapshot_at = datetime.now(UTC).isoformat()
     workspace_id = dashboard.workspace_id
-    period_start, period_end, timezone = _period_bounds(query.date_from, query.date_to)
+    timezone, period_start, period_end = period_bounds(
+        date.fromisoformat(query.date_from), date.fromisoformat(query.date_to)
+    )
     empty_volume = OutcomeVolume(running=0, completed=0, failed=0, interrupted=0)
     if storage is None or not storage_available:
         return UsageReportResponse(
@@ -135,7 +137,6 @@ def build_usage_report(
         workspace_id=workspace_id,
         date_from=query.date_from,
         date_to=query.date_to,
-        timezone=timezone,
     )
 
     return UsageReportResponse(
@@ -160,35 +161,21 @@ def build_usage_report(
     )
 
 
-def _period_bounds(date_from: str, date_to: str) -> tuple[str, str, str]:
-    started_min, started_max = _local_date_bounds(date_from, date_to)
-    if started_min is None or started_max is None:
-        tz_name, period_start, period_end = _local_day_bounds()
-        return period_start, period_end, tz_name
-    local_tz = datetime.now().astimezone().tzinfo
-    tz_name = local_tz.key if isinstance(local_tz, ZoneInfo) else "UTC"
-    return started_min, started_max, tz_name
-
-
 def _daily_buckets(
     storage: Storage,
     *,
     workspace_id: str,
     date_from: str,
     date_to: str,
-    timezone: str,
 ) -> list[UsageDailyBucket]:
-    tz = ZoneInfo(timezone) if timezone else ZoneInfo("UTC")
+    zone = local_zone()
     buckets: list[UsageDailyBucket] = []
-    day = _parse_day(date_from, tz)
-    end_day = _parse_day(date_to, tz)
-    if day is None or end_day is None:
-        return buckets
-    cursor = day
+    cursor = date.fromisoformat(date_from)
+    end_day = date.fromisoformat(date_to)
     while cursor <= end_day:
-        label = cursor.strftime("%Y-%m-%d")
-        day_start = cursor.astimezone(UTC).isoformat()
-        day_end = (cursor + timedelta(days=1)).astimezone(UTC).isoformat()
+        label = cursor.isoformat()
+        day_start = local_midnight(cursor, zone)
+        day_end = local_midnight(cursor + timedelta(days=1), zone)
         counts = storage.roots_by_status_started_in_period(
             workspace_id=workspace_id,
             period_start=day_start,
@@ -206,29 +193,3 @@ def _daily_buckets(
         )
         cursor += timedelta(days=1)
     return buckets
-
-
-def _local_day_label(period_start_utc: str) -> str:
-    local_tz = datetime.now().astimezone().tzinfo
-    tz = local_tz if isinstance(local_tz, ZoneInfo) else ZoneInfo("UTC")
-    start = datetime.fromisoformat(period_start_utc)
-    if start.tzinfo is None:
-        start = start.replace(tzinfo=UTC)
-    return start.astimezone(tz).strftime("%Y-%m-%d")
-
-
-def _valid_day(value: str) -> bool:
-    local_tz = datetime.now().astimezone().tzinfo
-    tz = local_tz if isinstance(local_tz, ZoneInfo) else ZoneInfo("UTC")
-    return _parse_day(value, tz) is not None
-
-
-def _parse_day(value: str, tz: ZoneInfo) -> datetime | None:
-    try:
-        parts = value.strip().split("-")
-        if len(parts) != 3:
-            return None
-        year, month, day = (int(part) for part in parts)
-        return datetime(year, month, day, tzinfo=tz)
-    except (ValueError, TypeError):
-        return None

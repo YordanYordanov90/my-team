@@ -16,20 +16,20 @@ export function UsageDailyChart({ buckets }: UsageDailyChartProps) {
       aria-label="Daily task volume"
       className="rounded-lg border border-border bg-panel p-4"
     >
-      <h2 className="mb-3 text-sm font-medium text-muted">Tasks started per day</h2>
-      <div className="flex items-end gap-2 overflow-x-auto pb-1">
+      <h2 className="mb-4 font-semibold tracking-tight">Tasks started per day</h2>
+      <div className="daily-chart flex items-end gap-1 overflow-x-auto pb-1">
         {buckets.map((bucket) => {
-          const height = Math.round((bucket.roots_started / maxStarted) * 72)
+          const height = Math.round((bucket.roots_started / maxStarted) * 138)
           return (
-            <div key={bucket.date} className="flex min-w-10 flex-col items-center gap-1">
-              <span className="text-[10px] tabular-nums text-muted">{bucket.roots_started}</span>
+            <div key={bucket.date} className="day flex min-w-10 flex-1 flex-col items-center gap-1">
+              <span className="font-mono text-[11px] tabular-nums text-muted">{bucket.roots_started}</span>
               <span
-                className="w-8 rounded-sm bg-accent/80"
+                className="daily-bar w-full"
                 style={{ height: `${Math.max(height, bucket.roots_started > 0 ? 4 : 0)}px` }}
                 title={`${bucket.date}: ${bucket.roots_started} started`}
                 aria-hidden
               />
-              <span className="text-[10px] text-muted">{bucket.date.slice(5)}</span>
+              <span className="font-mono text-[11px] text-muted">{bucket.date.slice(5)}</span>
             </div>
           )
         })}

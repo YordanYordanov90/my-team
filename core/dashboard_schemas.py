@@ -136,6 +136,7 @@ class TaskListResponse(BaseModel):
 
 
 class AgentDetailResponse(AgentProfileSummary):
+    storage_available: bool
     workspace_id: str
     snapshot_at: str
     tasks_led: list[TaskListItem]

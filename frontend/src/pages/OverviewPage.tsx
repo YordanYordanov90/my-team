@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react'
 
 import { AppShell } from '../components/layout/AppShell'
 import { ActiveTaskPanel } from '../components/overview/ActiveTaskPanel'
+import { RecentTasks } from '../components/overview/RecentTasks'
 import { AgentRoster } from '../components/overview/AgentRoster'
 import { RefreshIndicator } from '../components/overview/RefreshIndicator'
 import { ActivityFeed } from '../components/activity/ActivityFeed'
@@ -23,7 +24,7 @@ export function OverviewPage() {
   )
 
   const hasActivity = Boolean(
-    data?.active || (data?.activity && data.activity.length > 0),
+    data?.active || data?.recent.length || data?.activity.length,
   )
 
   const visualState = resolveRefreshVisualState({
@@ -40,10 +41,15 @@ export function OverviewPage() {
     Boolean(data?.storage_available)
 
   const activityItems = useMemo(() => {
-    const items = data?.activity ?? []
+    const items = (data?.activity ?? []).filter(item => item.task_id !== data?.active?.root.run_id)
     return filterActivity(items, { agentId: selectedAgentId })
-  }, [data?.activity, selectedAgentId])
+  }, [data?.activity, data?.active, selectedAgentId])
 
+  function selectAgent(id: string) {
+    setSelectedAgentId(id === selectedAgentId ? null : id)
+  }
+
+  const selectedName = agents.find(agent => agent.agent_id === selectedAgentId)?.name
   let body: ReactNode
   if (query.isLoading && !data) {
     body = (
@@ -52,26 +58,37 @@ export function OverviewPage() {
         <PanelSkeleton />
       </div>
     )
+  } else if (!data?.storage_available) {
+    body = null
   } else {
     body = (
-      <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
-        <ActiveTaskPanel
-          active={data?.active}
-          activity={data?.activity ?? []}
-          selectedAgentId={selectedAgentId}
-        />
-        <ActivityFeed
-          title={selectedAgentId ? 'Recent activity · selected agent' : 'Recent activity'}
-          items={activityItems}
-          emptyMessage={
-            selectedAgentId
-              ? 'No recorded activity for this agent in the latest snapshot.'
-              : 'No recorded activity yet.'
-          }
-          newestFirst
-          milestonesOnlyNote
-        />
-      </div>
+      <>
+        {data.active ? (
+          <ActiveTaskPanel
+            active={data.active}
+            rosterNames={Object.fromEntries(data.roster.map((agent) => [agent.agent_id, agent.name]))}
+            activity={data.activity}
+            onSelect={selectAgent}
+            selectedAgentId={selectedAgentId}
+          />
+        ) : (
+          <RecentTasks tasks={data.recent} />
+        )}
+        {(!data.active || activityItems.length > 0) && (
+          <ActivityFeed
+            key={selectedAgentId}
+            title={selectedAgentId ? `Recent activity · ${selectedName ?? selectedAgentId}` : 'Recent activity'}
+            items={activityItems}
+            emptyMessage={
+              selectedAgentId
+                ? 'No recorded activity for this agent in the latest snapshot.'
+                : 'No recorded activity yet.'
+            }
+            newestFirst
+            milestonesOnlyNote={activityItems.some(item => item.milestones_only)}
+          />
+        )}
+      </>
     )
   }
 
@@ -82,23 +99,24 @@ export function OverviewPage() {
         <RefreshIndicator state={visualState} lastSuccessfulAt={data?.snapshot_at} />
       }
     >
-      <div className="mx-auto flex max-w-6xl flex-col gap-6">
-        {!data?.storage_available ? (
+      <div className="overview mx-auto flex max-w-[1440px] flex-col gap-4">
+        {visualState === 'unavailable' ? (
           <p className="rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
-            Run history is unavailable. Showing roster only until the database can be read again.
+            Run history is unavailable. Waiting for the next refresh.
           </p>
         ) : null}
 
-        <TodayStrip today={data?.today} />
+        {data?.storage_available ? <TodayStrip today={data.today} /> : null}
 
         <AgentRoster
           agents={agents}
+          recent={data?.recent ?? []}
           selectedAgentId={selectedAgentId}
-          onSelect={setSelectedAgentId}
+          onSelect={selectAgent}
           snapshotCurrent={snapshotCurrent}
         />
 
-        {body}
+        <div className="overview-panels">{body}</div>
       </div>
     </AppShell>
   )

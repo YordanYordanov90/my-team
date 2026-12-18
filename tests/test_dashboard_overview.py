@@ -9,8 +9,8 @@ from fastapi.testclient import TestClient
 
 from integrations.dashboard import create_app
 from settings import load_dashboard_settings
-from tests.dashboard_frontend import frontend_dist_for_tests
 from storage import DeliveryState, RequestKey, RunStatus, Storage
+from tests.dashboard_frontend import frontend_dist_for_tests
 
 
 def _dashboard_client(
@@ -249,3 +249,16 @@ def test_spa_index_served_at_root(tmp_path: Path, one_app_env, one_app_config):
     response = client.get("/", headers={"Host": "127.0.0.1"})
     assert response.status_code == 200
     assert 'id="root"' in response.text
+
+def test_database_disappears_after_initial_refresh(tmp_path, one_app_env, one_app_config):
+    client, _, db = _dashboard_client(tmp_path, one_app_env, one_app_config)
+    Storage(db).initialize()
+    headers = {"Host": "127.0.0.1"}
+    assert client.get("/api/overview", headers=headers).json()["storage_available"]
+    backup = db.rename(tmp_path / "offline.sqlite3")
+    for route in ("overview", "tasks", "agents", "agents/product", "activity", "usage"):
+        response = client.get(f"/api/{route}", headers=headers)
+        assert response.json()["storage_available"] is False
+    assert not db.exists()
+    backup.rename(db)
+    assert client.get("/api/overview", headers=headers).json()["storage_available"]

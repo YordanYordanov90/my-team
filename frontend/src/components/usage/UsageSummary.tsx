@@ -24,25 +24,38 @@ export function UsageSummary({ report }: UsageSummaryProps) {
 
   return (
     <section
-      className="grid gap-3 rounded-lg border border-border bg-panel p-4 sm:grid-cols-2 lg:grid-cols-4"
+      className="usage-summary glass"
       aria-label="Usage summary"
     >
-      <Metric label="Tasks started" value={started} hint={`${report.timezone} · ${report.date_from} → ${report.date_to}`} />
-      <Metric label="Completed" value={report.volume.completed} />
-      <Metric label="Failed / interrupted" value={report.volume.failed + report.volume.interrupted} />
-      <Metric label="Still running" value={report.volume.running} />
-      <Metric label="Completion rate" value={completionLabel} hint="Among finished tasks in period" />
-      <Metric label="Avg finished duration" value={durationLabel} />
-      <Metric
-        label="Tokens"
-        value={tokenLabel}
-        hint={
+      <div className="flex flex-col items-center justify-center gap-3">
+        <h2 className="text-sm font-medium">Completion rate</h2>
+        <div
+          className="completion-ring"
+          style={{ backgroundImage: `conic-gradient(#ffb36b, #ff853d ${(report.completion_rate ?? 0) * 100}%, #ffffff12 0)` }}
+        >
+          <div className="grid size-full place-items-center rounded-full bg-panel font-mono text-2xl">
+            {completionLabel}
+          </div>
+        </div>
+        <span className="text-xs text-muted">Among finished tasks</span>
+      </div>
+      <div className="grid grid-cols-2 gap-5">
+        <Metric label="Tasks started" value={started} />
+        <Metric label="Completed" value={report.volume.completed} />
+        <Metric label="Failed / interrupted" value={report.volume.failed + report.volume.interrupted} />
+        <Metric label="Still running" value={report.volume.running} />
+      </div>
+      <div className="grid gap-4">
+        <Metric label="Tokens" value={tokenLabel} hint={
           report.usage_coverage_complete
-            ? 'Root totals (each task counted once)'
-            : `${report.usage_roots_missing} task(s) missing usage`
-        }
-      />
-      <Metric label="Model requests" value={requestLabel} />
+            ? 'Root totals · each task counted once'
+            : `${report.usage_roots_missing} ${report.usage_roots_missing === 1 ? 'task' : 'tasks'} missing usage`
+        } />
+        <div className="grid grid-cols-2 gap-4">
+          <Metric label="Model requests" value={requestLabel} />
+          <Metric label="Avg. finished duration" value={durationLabel} />
+        </div>
+      </div>
     </section>
   )
 }
@@ -58,8 +71,8 @@ function Metric({
 }) {
   return (
     <div>
-      <div className="text-xs uppercase tracking-wide text-muted">{label}</div>
-      <div className="text-lg font-semibold tabular-nums">{value}</div>
+      <div className="text-xs text-muted">{label}</div>
+      <div className="mt-1 text-xl font-medium tabular-nums">{value}</div>
       {hint ? <div className="text-xs text-muted">{hint}</div> : null}
     </div>
   )

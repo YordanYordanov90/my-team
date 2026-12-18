@@ -22,7 +22,7 @@ interface RefreshIndicatorProps {
 }
 
 export function RefreshIndicator({ state, lastSuccessfulAt }: RefreshIndicatorProps) {
-  const timeLabel = lastSuccessfulAt
+  const timeLabel = state !== 'unavailable' && lastSuccessfulAt
     ? new Date(lastSuccessfulAt).toLocaleTimeString([], {
         hour: '2-digit',
         minute: '2-digit',
@@ -32,7 +32,13 @@ export function RefreshIndicator({ state, lastSuccessfulAt }: RefreshIndicatorPr
 
   return (
     <div className={`text-xs ${TONE[state]}`} role="status" aria-live="polite">
-      <span className="font-medium">{LABELS[state]}</span>
+      <span className="font-medium">
+        <span
+          aria-hidden
+          className={`mr-2 inline-block size-1.5 rounded-full ${state === 'ready' || state === 'empty' ? 'bg-success' : 'bg-current'}`}
+        />
+        {LABELS[state]}
+      </span>
       {timeLabel ? <span className="text-muted"> · Last refresh {timeLabel}</span> : null}
     </div>
   )

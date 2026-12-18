@@ -181,3 +181,29 @@ def test_overview_includes_same_task_slice(tmp_path: Path, one_app_env, one_app_
     detail = client.get(f"/api/tasks/{root_id}", headers={"Host": "127.0.0.1"}).json()
     overview_for_task = [item for item in overview["activity"] if item["task_id"] == root_id]
     assert overview_for_task == detail["activity"]
+
+def test_activity_pages_from_latest_without_reversing_timeline(
+    tmp_path, one_app_env, one_app_config,
+):
+    client, env, db = _dashboard_client(tmp_path, one_app_env, one_app_config)
+    storage = Storage(db)
+    storage.initialize()
+    headers = {"Host": "127.0.0.1"}
+    root = _seed_task_with_tool_events(storage, env["SLACK_WORKSPACE_ID"])
+    for index in range(100):
+        storage.insert_progress_event(
+            run_id=root, root_run_id=root, kind=ProgressEventKind.TOOL_STARTED,
+            tool_id="search_web", invocation_id=str(index),
+        )
+
+    def page(offset):
+        return client.get(
+            "/api/activity", headers=headers, params={"offset": offset, "limit": 100},
+        ).json()["items"]
+
+    timeline = client.get(f"/api/tasks/{root}", headers=headers).json()["activity"]
+    assert len(timeline) == 104
+    assert page(0) == timeline[-100:]
+    assert page(100) == timeline[:4]
+    assert page(200) == []
+    assert client.get("/api/overview", headers=headers).json()["activity"] == timeline[-40:]

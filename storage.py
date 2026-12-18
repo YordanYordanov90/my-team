@@ -13,7 +13,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
 
-SCHEMA_VERSION = 2
+PROGRESS_EVENTS_VERSION = 2
+SCHEMA_VERSION = PROGRESS_EVENTS_VERSION
 
 
 class ProgressEventKind(StrEnum):
@@ -223,7 +224,7 @@ class Storage:
         )
 
     def _migrate(self, conn: sqlite3.Connection, from_version: int) -> None:
-        if from_version < 2:
+        if from_version < PROGRESS_EVENTS_VERSION:
             self._create_progress_events_table(conn)
 
     def mark_interrupted_runs(self) -> int:
@@ -421,6 +422,9 @@ class Storage:
         self, *, workspace_id: str, root_run_id: str
     ) -> list[ProgressEvent]:
         with self.connect(readonly=True) as conn:
+            # The viewer can read run milestones before the runtime migrates v1.
+            if conn.execute("PRAGMA user_version").fetchone()[0] < PROGRESS_EVENTS_VERSION:
+                return []
             rows = conn.execute(
                 """
                 SELECT e.* FROM progress_events e

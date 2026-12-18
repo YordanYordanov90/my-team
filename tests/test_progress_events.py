@@ -99,6 +99,15 @@ def _v1_database(path: Path) -> None:
     conn.close()
 
 
+def test_read_v1_progress_without_migrating(tmp_path: Path) -> None:
+    path = tmp_path / "legacy.sqlite3"
+    _v1_database(path)
+    storage = Storage(path)
+    before = path.read_bytes()
+    assert storage.list_progress_events_for_root(workspace_id="T", root_run_id="root-1") == []
+    assert path.read_bytes() == before
+
+
 def test_migration_from_v1_preserves_runs(tmp_path: Path) -> None:
     path = tmp_path / "legacy.sqlite3"
     _v1_database(path)

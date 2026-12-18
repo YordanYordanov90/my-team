@@ -37,7 +37,8 @@ export function ActivityFeed({
     if (!selectedActivityId || !selectedRef.current) {
       return
     }
-    selectedRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    selectedRef.current.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'instant' : 'smooth' })
   }, [selectedActivityId, ordered.length])
 
   if (ordered.length === 0) {
@@ -54,7 +55,7 @@ export function ActivityFeed({
       <h2 className="mb-3 text-sm font-medium text-muted">{title}</h2>
       {milestonesOnlyNote ? (
         <p className="mb-3 text-xs text-muted">
-          Older tasks may show run milestones only when detailed events were not recorded.
+          Some tasks have only start and finish times.
         </p>
       ) : null}
       <ol ref={listRef} className="space-y-3">

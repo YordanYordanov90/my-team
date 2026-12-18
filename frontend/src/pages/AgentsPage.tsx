@@ -93,16 +93,6 @@ export function AgentsPage() {
 
         {inspectId ? (
           <>
-            <button
-              type="button"
-              className="fixed inset-0 z-30 bg-surface/60"
-              aria-label="Close agent inspector"
-              onClick={() => {
-                const next = new URLSearchParams(searchParams)
-                next.delete('inspect')
-                setSearchParams(next, { replace: true })
-              }}
-            />
             <AgentInspector
               agentId={inspectId}
               rosterNames={rosterNames}

@@ -6,9 +6,9 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from core.dashboard_activity import build_overview_activity
+from core.dashboard_dates import today_bounds
 from core.dashboard_safe import (
     run_label,
     run_source_kind,
@@ -196,26 +196,8 @@ def _run_to_overview(dashboard: DashboardSettings, run: RunRecord) -> OverviewRu
     )
 
 
-def _local_day_bounds() -> tuple[str, str, str]:
-    from datetime import timedelta
-
-    local_tz = datetime.now().astimezone().tzinfo
-    if isinstance(local_tz, ZoneInfo):
-        tz = local_tz
-        tz_name = local_tz.key
-    else:
-        tz = ZoneInfo("UTC")
-        tz_name = "UTC"
-    now_local = datetime.now(tz)
-    start_local = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
-    end_local = start_local + timedelta(days=1)
-    period_start = start_local.astimezone(UTC).isoformat()
-    period_end = end_local.astimezone(UTC).isoformat()
-    return tz_name, period_start, period_end
-
-
 def _empty_today_totals() -> TodayTotals:
-    tz_name, period_start, period_end = _local_day_bounds()
+    tz_name, period_start, period_end = today_bounds()
     return TodayTotals(
         timezone=tz_name,
         period_start=period_start,
@@ -230,7 +212,7 @@ def _empty_today_totals() -> TodayTotals:
 
 
 def _build_today_totals(storage: Storage, workspace_id: str) -> TodayTotals:
-    tz_name, period_start, period_end = _local_day_bounds()
+    tz_name, period_start, period_end = today_bounds()
     (
         started,
         finished,

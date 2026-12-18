@@ -55,8 +55,17 @@ def create_app(
     app = FastAPI()
     dist = frontend_dist or DEFAULT_FRONTEND_DIST
 
+    database_seen = db_path.is_file()
+
+    def _awaiting_database() -> bool:
+        # A first launch has no history. After startup, let read-only SQLite
+        # report a disappearing file as an outage instead of empty history.
+        nonlocal database_seen
+        database_seen = database_seen or db_path.is_file()
+        return not database_seen
+
     def _load_overview():
-        if not db_path.is_file():
+        if _awaiting_database():
             return build_overview(
                 None,
                 dashboard_settings,
@@ -99,7 +108,7 @@ def create_app(
         )
         if normalized is None:
             return None
-        if not db_path.is_file():
+        if _awaiting_database():
             return build_task_list(
                 None,
                 dashboard_settings,
@@ -150,7 +159,7 @@ def create_app(
         return response
 
     def _load_task_detail(task_id: str):
-        if not db_path.is_file():
+        if _awaiting_database():
             return "missing"
         try:
             detail = build_task_detail(
@@ -179,7 +188,7 @@ def create_app(
         )
         if normalized is None:
             return "invalid"
-        if not db_path.is_file():
+        if _awaiting_database():
             return build_activity_feed(
                 None,
                 dashboard_settings,
@@ -222,7 +231,7 @@ def create_app(
         return response
 
     def _load_agents():
-        if not db_path.is_file():
+        if _awaiting_database():
             return build_agent_list(
                 None,
                 dashboard_settings,
@@ -248,7 +257,7 @@ def create_app(
         )
         if normalized is None:
             return None
-        if not db_path.is_file():
+        if _awaiting_database():
             return build_usage_report(
                 None,
                 dashboard_settings,
@@ -312,7 +321,7 @@ def create_app(
         )
         if normalized is None:
             return "invalid"
-        if not db_path.is_file():
+        if _awaiting_database():
             detail = build_agent_detail(
                 None,
                 dashboard_settings,

@@ -1,12 +1,14 @@
-import type { TaskRunDetail } from '../types/taskDetail'
+import type { OverviewRun } from '../types/overview'
+
+export type HandoffRun = OverviewRun & { duration_seconds?: number | null }
 
 export interface HandoffNode {
-  run: TaskRunDetail
+  run: HandoffRun
   children: HandoffNode[]
 }
 
-export function buildHandoffTree(runs: TaskRunDetail[]): HandoffNode[] {
-  const byParent = new Map<string | null, TaskRunDetail[]>()
+export function buildHandoffTree(runs: HandoffRun[]): HandoffNode[] {
+  const byParent = new Map<string | null, HandoffRun[]>()
   for (const run of runs) {
     const parentKey = run.parent_run_id
     const bucket = byParent.get(parentKey) ?? []
@@ -39,8 +41,8 @@ export function buildHandoffTree(runs: TaskRunDetail[]): HandoffNode[] {
   return []
 }
 
-export function flattenHandoffTree(nodes: HandoffNode[]): TaskRunDetail[] {
-  const ordered: TaskRunDetail[] = []
+export function flattenHandoffTree(nodes: HandoffNode[]): HandoffRun[] {
+  const ordered: HandoffRun[] = []
   function visit(node: HandoffNode) {
     ordered.push(node.run)
     for (const child of node.children) {
