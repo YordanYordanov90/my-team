@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from inspect import Parameter, signature
@@ -9,6 +10,8 @@ from typing import Any, get_type_hints
 
 from pydantic import BaseModel, create_model
 from pydantic_ai import RunUsage, Tool
+
+from core.progress import ProgressRecorder
 
 ToolHandler = Callable[..., Awaitable[Any]]
 
@@ -27,11 +30,13 @@ class ToolBudget:
 @dataclass
 class ToolExecutionContext:
     agent_id: str
+    run_id: str
     root_run_id: str
     channel_task: bool
     budget: ToolBudget
     extras: dict[str, Any] = field(default_factory=dict)
     usage: RunUsage | None = None
+    progress: ProgressRecorder | None = None
 
 
 class ToolRegistration(BaseModel):
@@ -97,16 +102,59 @@ class ToolRegistry:
         ctx: ToolExecutionContext,
         **kwargs: Any,
     ) -> Any:
+        skip_progress = tool_id == "delegate_task"
+        progress = ctx.progress
+
+        def record_failure(outcome: str, invocation_id: str | None = None) -> None:
+            if skip_progress or progress is None:
+                return
+            progress.tool_failed(
+                run_id=ctx.run_id,
+                root_run_id=ctx.root_run_id,
+                tool_id=tool_id,
+                invocation_id=invocation_id,
+                outcome=outcome,
+            )
+
         entry = self._tools.get(tool_id)
         if entry is None:
+            record_failure("unknown_tool")
             raise PermissionError(f"Unknown tool {tool_id!r}")
         reg, handler = entry
         if ctx.agent_id not in reg.allowed_agents:
+            record_failure("permission_denied")
             raise PermissionError(f"Agent {ctx.agent_id!r} cannot use tool {tool_id!r}")
         if tool_id == "delegate_task" and not ctx.channel_task:
+            record_failure("permission_denied")
             raise PermissionError("Delegation is only available in channel tasks")
-        ctx.budget.consume()
-        return await handler(ctx, **kwargs)
+        try:
+            ctx.budget.consume()
+        except PermissionError:
+            record_failure("budget_exhausted")
+            raise
+
+        invocation_id: str | None = None
+        if not skip_progress and progress is not None:
+            invocation_id = str(uuid.uuid4())
+            progress.tool_started(
+                run_id=ctx.run_id,
+                root_run_id=ctx.root_run_id,
+                tool_id=tool_id,
+                invocation_id=invocation_id,
+            )
+        try:
+            result = await handler(ctx, **kwargs)
+        except Exception as exc:
+            record_failure(type(exc).__name__, invocation_id)
+            raise
+        if not skip_progress and progress is not None and invocation_id is not None:
+            progress.tool_completed(
+                run_id=ctx.run_id,
+                root_run_id=ctx.root_run_id,
+                tool_id=tool_id,
+                invocation_id=invocation_id,
+            )
+        return result
 
 
 def build_default_registry() -> ToolRegistry:

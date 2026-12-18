@@ -55,6 +55,7 @@ def test_other_role_cannot_invoke(tmp_path: Path):
     register_core_tools(registry, settings)
     ctx = ToolExecutionContext(
         agent_id="product",
+        run_id="r1",
         root_run_id="r1",
         channel_task=False,
         budget=ToolBudget(5),

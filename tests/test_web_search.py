@@ -21,7 +21,13 @@ async def _fake_provider(query: str) -> SearchResult:
 def test_only_researcher_can_search():
     registry = ToolRegistry()
     register_core_tools(registry, AppSettings(env=EnvSettings(), agents={}, local=LocalConfig(), database_path="."))
-    ctx = ToolExecutionContext("product", "r1", False, ToolBudget(3))
+    ctx = ToolExecutionContext(
+        agent_id="product",
+        run_id="r1",
+        root_run_id="r1",
+        channel_task=False,
+        budget=ToolBudget(3),
+    )
     with pytest.raises(PermissionError):
         asyncio.run(registry.invoke("search_web", ctx, query="widgets"))
 

@@ -48,4 +48,40 @@ Start with web search, safe webpage reading, approved repository file reading an
 
 ## Out of scope for MVP
 
-Additional roles such as Reviewer, Finance and Content, a dedicated orchestrator, cross-conversation shared memory, scheduled jobs, a custom dashboard, user accounts, multi-tenancy, arbitrary command execution and automatic code modifications. Future roles and interfaces can reuse the same agent core.
+Additional roles such as Reviewer, Finance and Content, a dedicated orchestrator, cross-conversation shared memory, scheduled jobs, user accounts, multi-tenancy, arbitrary command execution and automatic code modifications. The dashboard has its own release scope below.
+
+## Web dashboard
+
+The owner should be able to open one local page, see who is working on what, follow a handoff and spot a failure without scanning Slack threads. Slack remains the place to request work, read the full answer and follow up.
+
+The existing viewer shows the 20 most recent tasks. The planned dashboard covers all recorded tasks in the configured workspace, including DMs and approved channels. Each accepted owner request counts once. Contributions belong to that task, and a follow-up in the same thread starts a separate task.
+
+### Views
+
+| View | What the owner can do |
+| --- | --- |
+| Overview | See the current task, each enabled agent's activity, today's counts and recent failures. Select a participant to inspect their work. |
+| Tasks | Search recorded history by safe label or ID. Filter by participant, source, status and date. Open a task to trace its handoffs, timing, tools, usage and Slack delivery. |
+| Agents | Review each agent's configured tools, potential collaborators, tasks led and contributions. New configured roles appear automatically. |
+| Activity | Follow recorded milestones across the team, filter by agent, task or event type and open the task at the relevant point. |
+| Usage | Compare task volume, completion rate, duration, model requests and token totals over time. Identify periods with incomplete usage data. |
+
+### Experience
+
+Use a dark, compact workspace with a narrow navigation rail, a central work area and a right-hand detail panel that opens on selection. Give the active task the most space. Show the lead and contributors connected by actual handoffs. When idle, put recent work and issues first. Keep the same information accessible in a list on smaller screens.
+
+For example, when Product asks Researcher for evidence and Developer for an estimate, the owner sees one task. Selecting Researcher reveals its recorded steps. If Developer finishes but cannot post to Slack, the owner sees both the successful work and the delivery problem.
+
+### Dashboard success criteria
+
+- Within one successful refresh, the owner can identify the active lead, current contributor and latest recorded step. A freshness indicator makes stale data visible. Activity describes recorded work and makes no claim about Slack presence or percentage complete.
+- The owner can find a task older than the latest 20, inspect nested contributions and return to the same filtered list. Older work remains readable when detailed events are unavailable.
+- A failed contribution or Slack post stays visible even when the lead succeeds. A stored Slack link opens the original conversation when available.
+- A shared task counts once in totals. Opening the dashboard causes no agent execution, provider usage or Slack requests.
+- The dashboard shows operational metadata only. Conversation text, answers, prompts, tool inputs and outputs stay private.
+
+### Release scope
+
+Deliver overview, task history, task details and progress first. Complete agent profiles, usage reporting and reliability checks next. **Chat comes last**, as a separate follow-up after the read-only dashboard is complete. This release excludes conversation browsing, task controls, approvals, configuration edits and remote access.
+
+See the [dashboard implementation plan](dashboard-implementation-plan.md) and [dashboard architecture](architecture.md#web-dashboard).

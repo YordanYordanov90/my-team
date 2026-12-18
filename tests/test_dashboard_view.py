@@ -22,8 +22,12 @@ def test_dashboard_lists_root_runs(tmp_path: Path):
         answer="Done",
         usage={"requests": 1, "total_tokens": 10},
     )
-    storage.update_delivery(run.id, state=DeliveryState.DELIVERED, permalink="https://slack.example")
-    views = build_dashboard_view(storage)
+    storage.update_delivery(
+        run.id,
+        state=DeliveryState.DELIVERED,
+        permalink="https://workspace.slack.com/archives/C123/p123",
+    )
+    views = build_dashboard_view(storage, workspace_id="T")
     assert views[0].agent_id == "product"
     assert views[0].usage["total_tokens"] == 10
     assert views[0].slack_permalink is not None
@@ -32,4 +36,4 @@ def test_dashboard_lists_root_runs(tmp_path: Path):
 def test_empty_database(tmp_path: Path):
     storage = Storage(tmp_path / "db.sqlite3")
     storage.initialize()
-    assert build_dashboard_view(storage) == []
+    assert build_dashboard_view(storage, workspace_id="T") == []

@@ -136,7 +136,7 @@ Test per-app DM routing and reply identity, channel lead selection, cross-app re
 
 Local: run with uv while the Mac is awake. For permanent operation, use macOS launchd on the Mac mini and preserve the SQLite database and configuration. Back up persistent data safely. Railway can later run the same process as a long-lived service with secrets and a persistent volume for SQLite; disable sleeping if continuous availability is required. Cloud deployment cannot directly access local Mac repositories, so local tools must be disabled or given an explicitly designed remote integration.
 
-Future FastAPI and React/Vite dashboard: add an interface adapter over the existing core, with suitable access control. Add PostgreSQL only when deployment or concurrency requirements justify it. No provider, storage or UI migration is required now.
+Add PostgreSQL only when deployment or concurrency requirements justify it.
 
 ## Implementation order
 
@@ -144,3 +144,42 @@ Future FastAPI and React/Vite dashboard: add an interface adapter over the exist
 2. Add the shared Pydantic AI runtime and SQLite request claims, conversation history and usage records. Verify that each app answers in its own DM.
 3. Invite the three apps to one private channel. Add mention routing, bounded delegation and per-agent progress and results in the same thread. Verify one three-agent task and a follow-up.
 4. Enable the initial read-only tool catalog by role. Verify permissions, limits and failure handling before using it for daily work.
+
+## Web dashboard
+
+See the [dashboard product scope](product.md#web-dashboard) and [implementation plan](dashboard-implementation-plan.md). The viewer runs separately from the Slack process. The agent runtime must work with the viewer stopped and without a frontend build.
+
+### Current viewer
+
+[`integrations/dashboard.py`](../integrations/dashboard.py) serves a local FastAPI app at `127.0.0.1:8000` with typed JSON under `/api` and the production React build from `frontend/dist`. The client polls every five seconds while visible. [`core/dashboard_view.py`](../core/dashboard_view.py) and related dashboard modules project runs, tasks, activity, agents and usage through read-only SQLite queries. The database records runs, delivery outcomes and optional progress events.
+
+### Planned boundaries
+
+| Component | Responsibility |
+| --- | --- |
+| Slack runtime | Remain the sole task entry point and database writer. Own migrations, execution, permissions, budgets, delivery and progress recording. |
+| SQLite and configuration | SQLite owns historical activity. Agent definitions and enabled Slack bindings own the current roster. Use the existing configuration schemas without starting Slack or requiring provider credentials. |
+| Dashboard view | Extend the existing Python view with bounded read-only queries, task grouping, safe labels, status interpretation and aggregates. Return only fields explicitly selected for display. |
+| FastAPI viewer | Validate query parameters and expose typed, read-only JSON under `/api`. Serve the production frontend from the same origin. Keep the existing local launch command. |
+| React, Vite and TypeScript | Build the client in `frontend/`. Own navigation, selection, filters, rendering and refresh state. Use the API for all data. During development, proxy local API requests through Vite. |
+
+Start with five-second polling while visible. Refresh on return to the tab, avoid overlapping requests and retain the last successful snapshot with its timestamp on failure. A successful read confirms data freshness only. A recorded running task can outlive a stopped process until startup recovery marks it interrupted.
+
+### Read model and privacy
+
+- Use SQLite read-only mode for **every** dashboard lookup, including children, details and aggregates. Never create or migrate a database from the viewer. Keep reads short and use parameterized queries with bounded pages and deterministic ordering.
+- Scope reads to the configured workspace, including direct task lookups and aggregates. Use the existing single-owner, trusted local machine assumption. Bind to loopback, restrict Host values across routes, keep API responses and HTML uncached and avoid permissive cross-origin access. Remote access needs a separate authentication design.
+- Use explicit response schemas. A label such as “Product · Channel · #a31f82” comes from the role, source and shortened run ID. Keep the full ID for navigation. Exclude message text, answers, instructions, tool arguments and results, paths, credentials and raw exceptions. Render text safely and validate stored HTTPS Slack permalinks before exposing them. The viewer performs no network lookups.
+- Count accepted root runs as tasks. Preserve parent and root IDs for all descendants and filter by participation without duplicating roots. Keep execution and delivery states independent, using the existing enums. Count root usage once because delegated calls share the same budget. Missing usage stays unknown.
+
+### Progress recording proposal
+
+Use existing run start and end times and parent relationships for the first timeline. The proposed next step is a versioned, additive SQLite event table for milestones that runs cannot reconstruct, such as individual tool invocations and delivery times. Confirm this runtime and schema change before implementation.
+
+The execution service supplies trusted root and current run IDs. The shared tool registry records authorized tool activity after permission and budget checks. Store an ordering ID, UTC time, run reference, event kind and only the relevant safe metadata, such as tool ID, invocation ID and outcome. Derive agent and parent from the run. Never persist arguments or model content in events.
+
+Merge events with run milestones once in the dashboard view. Runs remain authoritative for outcomes. Missing telemetry must never trigger retries of actual work, change limits or prevent Slack delivery. Historical runs without events retain their recorded timings and outcomes.
+
+### Deferred chat
+
+Chat is a separate design decision after dashboard acceptance. The read-only API exposes neither conversation history nor command endpoints. Any future chat design must resolve owner authentication, DM and thread access, deduplication and Slack synchronization before adding a write path through the existing core.
